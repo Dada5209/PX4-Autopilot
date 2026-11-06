@@ -1,0 +1,13 @@
+menuconfig MODULES_IMU_NAV
+	bool "imu_nav"
+	default n
+	---help---
+		Enable GPS-denied bootstrap navigation (IMU dead reckoning published
+		as external odometry).
+
+menuconfig USER_IMU_NAV
+	bool "imu_nav running as userspace module"
+	default y
+	depends on BOARD_PROTECTED && MODULES_IMU_NAV
+	---help---
+		Put imu_nav in userspace memory

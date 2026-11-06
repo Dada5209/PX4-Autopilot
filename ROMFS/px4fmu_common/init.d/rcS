@@ -358,6 +358,14 @@ else
 		ekf2 start &
 	fi
 
+	#
+	# GPS-denied bootstrap navigation (IMU dead reckoning as external odometry)
+	#
+	if param compare -s IMU_NAV_EN 1
+	then
+		imu_nav start &
+	fi
+
 	if param compare -s LPE_EN 1
 	then
 		local_position_estimator start

@@ -165,6 +165,7 @@ void LoggedTopics::add_default_topics()
 	add_optional_topic_multi("telemetry_status", 1000, 4);
 	add_topic("throttle_status", 100);
 	add_topic("throw_launch_status", 100);
+	add_optional_topic("vehicle_odometry", 100);
 
 	// EKF multi topics
 	{
