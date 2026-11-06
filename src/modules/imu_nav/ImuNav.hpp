@@ -58,6 +58,7 @@
 #include <uORB/SubscriptionInterval.hpp>
 #include <uORB/topics/parameter_update.h>
 #include <uORB/topics/sensor_combined.h>
+#include <uORB/topics/sensor_gps.h>
 #include <uORB/topics/vehicle_attitude.h>
 #include <uORB/topics/vehicle_command.h>
 #include <uORB/topics/vehicle_odometry.h>
@@ -91,7 +92,8 @@ private:
 	void deactivate();
 	void publishOrigin();
 	void integrate(const sensor_combined_s &sc, hrt_abstime now);
-	void publishOdometry(hrt_abstime now, hrt_abstime sample_time);
+	void publishOdometry(hrt_abstime now, hrt_abstime sample_time, const matrix::Vector3f &pos);
+	void updateGnssHandover(const sensor_gps_s &gps, hrt_abstime now);
 
 	uORB::SubscriptionCallbackWorkItem _sensor_combined_sub{this, ORB_ID(sensor_combined)};
 	uORB::Subscription _vehicle_attitude_sub{ORB_ID(vehicle_attitude)};
@@ -105,6 +107,7 @@ private:
 		(ParamInt<px4::params::IMU_NAV_EN>)   _param_imu_nav_en,
 		(ParamInt<px4::params::IMU_NAV_ORGN>) _param_imu_nav_orgn,
 		(ParamInt<px4::params::IMU_NAV_ZUPT>) _param_imu_nav_zupt,
+		(ParamFloat<px4::params::IMU_NAV_BLND>) _param_imu_nav_blnd,
 		(ParamFloat<px4::params::IMU_NAV_LAT>) _param_imu_nav_lat,
 		(ParamFloat<px4::params::IMU_NAV_LON>) _param_imu_nav_lon,
 		(ParamFloat<px4::params::IMU_NAV_ALT>) _param_imu_nav_alt
@@ -128,6 +131,7 @@ private:
 	bool _attitude_valid{false};
 	bool _origin_done{false};
 	bool _auto_stopped{false};
+	bool _blending{false};
 	uint8_t _origin_retries{0};
 	uint8_t _reset_counter{0};
 
@@ -136,6 +140,12 @@ private:
 	hrt_abstime _still_since{0};
 	hrt_abstime _origin_sent{0};
 	hrt_abstime _gnss_good_since{0};
+	hrt_abstime _activate_time{0};
+	hrt_abstime _blend_start{0};
+
+	matrix::Vector3f _blend_from{};
+	matrix::Vector3f _blend_to{};
+	matrix::Vector3f _pub_pos{};
 
 	matrix::Quatf _q{};              // body -> NED, from EKF attitude
 	matrix::Vector3f _pos{};         // local NED, origin = IMU_NAV_LAT/LON/ALT

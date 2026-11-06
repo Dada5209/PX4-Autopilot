@@ -72,6 +72,10 @@ ImuNav::activate()
 	_origin_done = false;
 	_origin_retries = 0;
 	_origin_sent = 0;
+	_gnss_good_since = 0;
+	_blending = false;
+	_blend_start = 0;
+	_activate_time = hrt_absolute_time();
 	_active = true;
 	++_reset_counter;
 
@@ -172,7 +176,54 @@ ImuNav::integrate(const sensor_combined_s &sc, hrt_abstime now)
 }
 
 void
-ImuNav::publishOdometry(hrt_abstime now, hrt_abstime sample_time)
+ImuNav::updateGnssHandover(const sensor_gps_s &gps, hrt_abstime now)
+{
+	if (_blending) {
+		return;
+	}
+
+	const bool gps_good = (gps.fix_type >= 3) && (gps.satellites_used >= 8)
+			      && PX4_ISFINITE(gps.eph) && (gps.eph < 5.f);
+
+	if (!gps_good) {
+		_gnss_good_since = 0;
+		return;
+	}
+
+	if (_gnss_good_since == 0) {
+		_gnss_good_since = now;
+		return;
+	}
+
+	// Require the fix to stay good for a moment before starting the handover
+	if ((now - _gnss_good_since) < 2_s) {
+		return;
+	}
+
+	const double lat0 = (double)_param_imu_nav_lat.get();
+	const double lon0 = (double)_param_imu_nav_lon.get();
+
+	const float north = (float)((gps.latitude_deg - lat0) * 111320.0);
+	const float east = (float)((gps.longitude_deg - lon0) * 111320.0
+				   * cos(math::radians((float)lat0)));
+
+	if (!PX4_ISFINITE(north) || !PX4_ISFINITE(east)) {
+		return;
+	}
+
+	_blend_from = _pos;
+	_blend_to = matrix::Vector3f(north, east, 0.f);
+	_blend_start = now;
+	_blending = true;
+
+	PX4_INFO("GNSS handover started: DR (%.1f, %.1f) -> GNSS (%.1f, %.1f) over %.1f s",
+		 (double)_blend_from(0), (double)_blend_from(1),
+		 (double)_blend_to(0), (double)_blend_to(1),
+		 (double)_param_imu_nav_blnd.get());
+}
+
+void
+ImuNav::publishOdometry(hrt_abstime now, hrt_abstime sample_time, const matrix::Vector3f &pos)
 {
 	vehicle_odometry_s odom{};
 
@@ -180,8 +231,8 @@ ImuNav::publishOdometry(hrt_abstime now, hrt_abstime sample_time)
 	odom.timestamp_sample = sample_time;
 
 	odom.pose_frame = vehicle_odometry_s::POSE_FRAME_NED;
-	odom.position[0] = _pos(0);
-	odom.position[1] = _pos(1);
+	odom.position[0] = pos(0);
+	odom.position[1] = pos(1);
 	odom.position[2] = 0.f;
 
 	// Orientation is not provided: EKF2_EV_CTRL must not enable the yaw bit
@@ -199,9 +250,11 @@ ImuNav::publishOdometry(hrt_abstime now, hrt_abstime sample_time)
 	odom.angular_velocity[1] = NAN;
 	odom.angular_velocity[2] = NAN;
 
-	// Dead-reckoning horizontal accuracy degrades with time; keep the reported
-	// variance honest so EKF2 does not over-trust it once GNSS comes back.
-	const float horiz_var = math::constrain(1.f + 0.02f * _pos.xy().norm(), 1.f, 400.f);
+	// Dead reckoning accuracy degrades roughly as 0.5*b*t^2. Report an honest,
+	// growing variance so EKF2 automatically de-weights the dead reckoning as it
+	// ages and prefers GNSS as soon as a fix is available.
+	const float age_s = (_activate_time == 0) ? 0.f : (now - _activate_time) * 1e-6f;
+	const float horiz_var = math::constrain(1.f + 0.05f * age_s * age_s, 1.f, 400.f);
 	odom.position_variance[0] = horiz_var;
 	odom.position_variance[1] = horiz_var;
 	odom.position_variance[2] = 100.f;
@@ -257,33 +310,20 @@ ImuNav::Run()
 		activate();
 	}
 
-	// Hand over to GNSS as soon as it is usable: dead reckoning drifts and must
-	// not fight a real fix.
+	// GNSS handover: once a usable fix is available, slide the published position
+	// from the dead-reckoned one onto the GNSS solution over IMU_NAV_BLND seconds.
+	// Sliding (instead of switching) keeps EKF2 from seeing a position step, so no
+	// innovation gate is tripped and the transition is smooth.
 	sensor_gps_s gps;
 
 	if (_vehicle_gps_position_sub.update(&gps)) {
-		const bool gps_good = (gps.fix_type >= 3) && (gps.satellites_used >= 8);
-
-		if (gps_good) {
-			if (_gnss_good_since == 0) {
-				_gnss_good_since = now;
-			}
-
-		} else {
-			_gnss_good_since = 0;
-		}
-	}
-
-	if (_gnss_good_since != 0 && (now - _gnss_good_since) > 5_s) {
-		PX4_INFO("GNSS fix available, disabling dead reckoning");
-		deactivate();
-		_auto_stopped = true;
-		return;
+		updateGnssHandover(gps, now);
 	}
 
 	// Push the configured start point to the EKF as the global origin (retry a few
-	// times, the command is shared with commander/mavlink publishers)
-	if (_param_imu_nav_orgn.get() != 0 && !_origin_done) {
+	// times, the command is shared with commander/mavlink publishers). Skipped when
+	// GNSS is already usable, otherwise we would shift a perfectly good GPS origin.
+	if (_param_imu_nav_orgn.get() != 0 && !_origin_done && _gnss_good_since == 0) {
 		if (_origin_sent == 0 || (now - _origin_sent) > 1_s) {
 			publishOrigin();
 			_origin_sent = now;
@@ -308,8 +348,24 @@ ImuNav::Run()
 		integrate(sc, now);
 	}
 
+	// Published position: pure dead reckoning, or a blend towards the GNSS solution
+	_pub_pos = _pos;
+
+	if (_blending) {
+		const float blend_time = math::max(_param_imu_nav_blnd.get(), 0.5f);
+		const float s = math::constrain((now - _blend_start) * 1e-6f / blend_time, 0.f, 1.f);
+		_pub_pos = _blend_from + (_blend_to - _blend_from) * s;
+
+		if (s >= 1.f) {
+			PX4_INFO("GNSS handover complete, dead reckoning released");
+			deactivate();
+			_auto_stopped = true;
+			return;
+		}
+	}
+
 	if (_last_pub == 0 || (now - _last_pub) >= kPubInterval) {
-		publishOdometry(now, sc.timestamp);
+		publishOdometry(now, sc.timestamp, _pub_pos);
 	}
 }
 
@@ -356,6 +412,10 @@ Integrates the IMU (rotating the accelerometer into NED with the EKF attitude)
 into a local horizontal position and publishes it as `vehicle_odometry`, so
 EKF2 fuses it as an external-vision position source. The starting point comes
 from IMU_NAV_LAT/LON/ALT and is also pushed to the EKF as the global origin.
+
+When a GNSS fix becomes usable the published position is blended onto the GNSS
+solution over IMU_NAV_BLND seconds and the module then releases control, so the
+takeover is smooth instead of a position step.
 
 Altitude is deliberately NOT provided by this module: pure inertial height
 drifts within seconds, so height keeps coming from the barometer.

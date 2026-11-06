@@ -116,3 +116,20 @@ PARAM_DEFINE_INT32(IMU_NAV_ORGN, 1);
  * @value 1 Enabled
  */
 PARAM_DEFINE_INT32(IMU_NAV_ZUPT, 1);
+
+/**
+ * GPS handover blend time
+ *
+ * When a usable GNSS fix has been stable for 2 seconds, the published position
+ * is slid from the dead-reckoned one onto the GNSS solution over this time.
+ * Sliding instead of switching keeps the EKF from seeing a position step, so no
+ * innovation gate is tripped and the takeover is smooth.
+ *
+ * @group IMU Nav
+ * @unit s
+ * @min 0.5
+ * @max 30
+ * @decimal 1
+ * @increment 0.5
+ */
+PARAM_DEFINE_FLOAT(IMU_NAV_BLND, 5.0f);
