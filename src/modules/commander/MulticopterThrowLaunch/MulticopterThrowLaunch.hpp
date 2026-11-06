@@ -34,7 +34,21 @@
 /**
  * @file MulticopterThrowLaunch.hpp
  *
- * Changes to manage a takeoff of a multicopter by manually throwing it into the air.
+ * Tube-launch / throw-launch state machine for a multicopter.
+ *
+ * Trigger sources (COM_THROW_MODE):
+ *   0 = micro-switch on a board GPIO (tube launch). Switch closed = in tube,
+ *       open = exited tube (edge fires the sequence). COM_THROW_SPEED ignored.
+ *   1 = speed only (hand throw), GPIO ignored.
+ *
+ * In both modes the motors only start once a fall is detected
+ * (vz > COM_THROW_FVZ OR altitude dropped > COM_THROW_FDZ,
+ *  continuously for COM_THROW_FT).
+ *
+ * After motors start the vehicle switches to STAB, then to POSCTL once roll &
+ * pitch stay below COM_THROW_TILT for COM_THROW_STAB_T. Optionally the vehicle
+ * then auto-switches to follow target mode after hovering stably for
+ * COM_THROW_FLWT.
  *
  * @author Michał Barciś <mbarcis@mbarcis.net>
  */
@@ -46,6 +60,8 @@
 
 #include <uORB/Subscription.hpp>
 #include <uORB/topics/vehicle_local_position.h>
+#include <uORB/topics/vehicle_attitude.h>
+#include <uORB/topics/vehicle_status.h>
 
 class MulticopterThrowLaunch : public ModuleParams
 {
@@ -65,6 +81,22 @@ public:
 	bool isReadyToThrow() const { return _throw_launch_state == ThrowLaunchState::ARMED; }
 
 	/**
+	 * @return true once the throw sequence completed (motors started, FLYING).
+	 *         Cleared on disarm.
+	 */
+	bool throwDone() const { return _throw_done; }
+
+	/**
+	 * @return nav_state the state machine requests to switch to, or 0 for none.
+	 */
+	int requestedNavState() const { return _requested_nav_state; }
+
+	/**
+	 * @return true when the state machine requests an auto switch to follow target.
+	 */
+	bool followRequested() const { return _follow_requested; }
+
+	/**
 	 * Main update of the state
 	 * @param armed true if vehicle is armed
 	 */
@@ -79,13 +111,59 @@ public:
 	};
 
 private:
+	// Read the switch GPIO, returning true when the switch is "open" (exited tube)
+	// for the configured polarity. Returns false if the switch is disabled.
+	bool switchOpen();
+
 	uORB::Subscription _vehicle_local_position_sub{ORB_ID(vehicle_local_position)};
+	uORB::Subscription _vehicle_attitude_sub{ORB_ID(vehicle_attitude)};
 
 	ThrowLaunchState _throw_launch_state{ThrowLaunchState::DISABLED};
+
 	matrix::Vector3f _last_velocity{};
+	bool _velocity_valid{false};
+
+	// fall detection
+	float _z_at_exit{NAN};
+	bool _z_at_exit_valid{false};
+	uint32_t _z_reset_counter_at_exit{0};
+	hrt_abstime _fall_since{0};
+
+	// last valid attitude (used for the upright check after motor start)
+	float _roll{0.0f};
+	float _pitch{0.0f};
+	bool _attitude_valid{false};
+
+	// stabilization / position control transition
+	hrt_abstime _stable_since{0};
+
+	// throw done flag (motors started)
+	bool _throw_done{false};
+
+	// requested nav state (0 = none)
+	int _requested_nav_state{0};
+
+	// auto-follow
+	hrt_abstime _hover_since{0};
+	bool _follow_requested{false};
+
+	// switch edge detection
+	bool _switch_open_prev{false};
+	bool _switch_known{false};
 
 	DEFINE_PARAMETERS(
 		(ParamBool<px4::params::COM_THROW_EN>) _param_com_throw_en,
-		(ParamFloat<px4::params::COM_THROW_SPEED>) _param_com_throw_min_speed
+		(ParamFloat<px4::params::COM_THROW_SPEED>) _param_com_throw_min_speed,
+		(ParamInt<px4::params::COM_THROW_MODE>) _param_com_throw_mode,
+		(ParamInt<px4::params::COM_THROW_GPIO>) _param_com_throw_gpio,
+		(ParamInt<px4::params::COM_THROW_SWPOL>) _param_com_throw_gpio_pol,
+		(ParamFloat<px4::params::COM_THROW_FVZ>) _param_com_throw_fall_vz,
+		(ParamFloat<px4::params::COM_THROW_FDZ>) _param_com_throw_fall_drop,
+		(ParamInt<px4::params::COM_THROW_FT>) _param_com_throw_fall_hold,
+		(ParamInt<px4::params::COM_THROW_TILT>) _param_com_throw_tilt,
+		(ParamFloat<px4::params::COM_THROW_STAB_T>) _param_com_throw_stab_t,
+		(ParamInt<px4::params::COM_THROW_AUTFLW>) _param_com_throw_auto_follow,
+		(ParamFloat<px4::params::COM_THROW_FLWT>) _param_com_throw_follow_t,
+		(ParamFloat<px4::params::COM_THROW_FLWV>) _param_com_throw_follow_v
 	);
 };

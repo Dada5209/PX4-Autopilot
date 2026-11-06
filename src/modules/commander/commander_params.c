@@ -1012,6 +1012,144 @@ PARAM_DEFINE_INT32(COM_THROW_EN, 0);
 PARAM_DEFINE_FLOAT(COM_THROW_SPEED, 5);
 
 /**
+ * Throw launch trigger source
+ *
+ * 0 = Micro-switch on GPIO (tube launch): the throw sequence is triggered by the
+ *     micro-switch GPIO edge (switch closed = in tube, open = exited tube), the
+ *     COM_THROW_SPEED speed check is completely ignored.
+ * 1 = Speed only (hand throw): triggered by COM_THROW_SPEED, the GPIO switch is ignored.
+ *
+ * In both modes the motors only spin once a fall is detected (vz or altitude drop).
+ *
+ * @group Commander
+ * @value 0 Tube launch (GPIO switch)
+ * @value 1 Hand throw (speed)
+ * @increment 1
+ */
+PARAM_DEFINE_INT32(COM_THROW_MODE, 0);
+
+/**
+ * Throw launch GPIO switch pin
+ *
+ * Enables the tube-exit micro-switch. The actual pin is fixed at compile time
+ * (GPIO_SWITCH in board_config.h, currently PE6 / M10). 0 disables the switch.
+ *
+ * @group Commander
+ * @value 0 Disabled
+ * @value 1 Enabled
+ * @increment 1
+ */
+PARAM_DEFINE_INT32(COM_THROW_GPIO, 1);
+
+/**
+ * Throw launch switch polarity
+ *
+ * 0 = switch closed pulls the pin low (in tube), opening it fires the exit (rising edge).
+ * 1 = inverted.
+ *
+ * @group Commander
+ * @boolean
+ */
+PARAM_DEFINE_INT32(COM_THROW_SWPOL, 0);
+
+/**
+ * Throw launch fall vertical velocity threshold
+ *
+ * Motors start when vertical velocity exceeds this value (downwards) for the hold time.
+ *
+ * @group Commander
+ * @min 0.1
+ * @decimal 2
+ * @unit m/s
+ */
+PARAM_DEFINE_FLOAT(COM_THROW_FVZ, 0.5f);
+
+/**
+ * Throw launch fall altitude drop threshold
+ *
+ * Motors start when the altitude dropped more than this since the tube exit.
+ *
+ * @group Commander
+ * @min 0.1
+ * @decimal 2
+ * @unit m
+ */
+PARAM_DEFINE_FLOAT(COM_THROW_FDZ, 0.5f);
+
+/**
+ * Throw launch fall hold time
+ *
+ * The fall condition must be continuously true for this long before motors start.
+ *
+ * @group Commander
+ * @min 20
+ * @max 1000
+ * @unit ms
+ */
+PARAM_DEFINE_INT32(COM_THROW_FT, 100);
+
+/**
+ * Throw launch stabilization tilt threshold
+ *
+ * After motors start, the vehicle switches from stabilized to position control once
+ * both roll and pitch stay below this angle for COM_THROW_STAB_T.
+ *
+ * @group Commander
+ * @min 5
+ * @max 45
+ * @unit deg
+ */
+PARAM_DEFINE_INT32(COM_THROW_TILT, 20);
+
+/**
+ * Throw launch stabilization hold time
+ *
+ * The roll/pitch must stay below COM_THROW_TILT for this long before switching to position control.
+ *
+ * @group Commander
+ * @min 0.1
+ * @decimal 2
+ * @unit s
+ */
+PARAM_DEFINE_FLOAT(COM_THROW_STAB_T, 0.3f);
+
+/**
+ * Auto switch to follow target after throw
+ *
+ * 1 = after the throw completes and the vehicle hovers stably for
+ *     COM_THROW_FLWT seconds, automatically switch to the follow target mode.
+ *
+ * @group Commander
+ * @boolean
+ */
+PARAM_DEFINE_INT32(COM_THROW_AUTFLW, 1);
+
+/**
+ * Hover time before auto follow
+ *
+ * Time the vehicle must hover stably (low horizontal speed, level attitude) after
+ * the throw before auto-switching to follow target mode.
+ *
+ * @group Commander
+ * @min 0.2
+ * @decimal 2
+ * @unit s
+ */
+PARAM_DEFINE_FLOAT(COM_THROW_FLWT, 0.5f);
+
+/**
+ * Hover speed threshold for auto follow
+ *
+ * Horizontal speed below this is considered "hovering" for the auto-follow gate.
+ *
+ * @group Commander
+ * @min 0.1
+ * @decimal 2
+ * @unit m/s
+ */
+PARAM_DEFINE_FLOAT(COM_THROW_FLWV, 0.5f);
+
+/**
  * Remaining flight time low failsafe
  *
  * Action the system takes when the remaining flight time is below

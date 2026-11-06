@@ -1807,6 +1807,65 @@ void Commander::run()
 
 		_multicopter_throw_launch.update(isArmed());
 
+		// Tube-launch auto mode switching: STAB -> POSCTL -> AUTO_FOLLOW_TARGET
+		{
+			const int nav = _multicopter_throw_launch.requestedNavState();
+			const hrt_abstime now_mode = hrt_absolute_time();
+
+			// Send each catch-phase request only once (edge-triggered). Re-sending it every
+			// cycle (or even every 0.5 s) overrides any manual mode change, e.g. the pilot
+			// switching to mission after the throw.
+			static int last_catch_nav{0};
+
+			if (!isArmed()) {
+				last_catch_nav = 0;
+			}
+
+			if (nav != 0 && nav != last_catch_nav) {
+				if (nav == vehicle_status_s::NAVIGATION_STATE_STAB) {
+					send_vehicle_command(vehicle_command_s::VEHICLE_CMD_DO_SET_MODE, 1,
+							     PX4_CUSTOM_MAIN_MODE_STABILIZED);
+					last_catch_nav = nav;
+
+				} else if (nav == vehicle_status_s::NAVIGATION_STATE_POSCTL) {
+					send_vehicle_command(vehicle_command_s::VEHICLE_CMD_DO_SET_MODE, 1,
+							     PX4_CUSTOM_MAIN_MODE_POSCTL);
+					last_catch_nav = nav;
+				}
+			}
+
+			// Auto-follow: try at most 3 times, 1 s apart. If the follow task refuses to
+			// activate (e.g. home altitude invalid) the mode manager bounces straight back
+			// to POSCTL; without a retry limit this becomes a 10+ Hz mode fight that
+			// blocks manual mode changes and disarming.
+			static hrt_abstime last_follow_cmd{0};
+			static uint8_t follow_cmd_attempts{0};
+			static bool follow_engaged{false};
+
+			if (!isArmed()) {
+				last_follow_cmd = 0;
+				follow_cmd_attempts = 0;
+				follow_engaged = false;
+			}
+
+			// Latch once the mode has actually engaged, so a later manual switch to
+			// mission is not fought by the auto-follow request.
+			if (_vehicle_status.nav_state == vehicle_status_s::NAVIGATION_STATE_AUTO_FOLLOW_TARGET) {
+				follow_engaged = true;
+			}
+
+			if (_multicopter_throw_launch.followRequested()
+			    && !follow_engaged
+			    && _vehicle_status.nav_state != vehicle_status_s::NAVIGATION_STATE_AUTO_FOLLOW_TARGET
+			    && follow_cmd_attempts < 3
+			    && (last_follow_cmd == 0 || now_mode - last_follow_cmd > 1000000ULL)) {
+				send_vehicle_command(vehicle_command_s::VEHICLE_CMD_DO_SET_MODE, 1,
+						     PX4_CUSTOM_MAIN_MODE_AUTO, PX4_CUSTOM_SUB_MODE_AUTO_FOLLOW_TARGET);
+				last_follow_cmd = now_mode;
+				++follow_cmd_attempts;
+			}
+		}
+
 		vtolStatusUpdate();
 
 		_home_position.update(_param_com_home_en.get(), !isArmed() && _vehicle_land_detected.landed);
