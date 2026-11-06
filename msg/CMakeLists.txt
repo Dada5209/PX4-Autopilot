@@ -210,6 +210,7 @@ set(msg_files
 	TecsStatus.msg
 	TelemetryStatus.msg
 	ThrottleStatus.msg
+	ThrowLaunchStatus.msg
 	TiltrotorExtraControls.msg
 	TimesyncStatus.msg
 	TrajectorySetpoint6dof.msg

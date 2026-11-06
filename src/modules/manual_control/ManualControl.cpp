@@ -99,6 +99,15 @@ void ManualControl::processInput(hrt_abstime now)
 
 	_selector.updateValidityOfChosenInput(now);
 
+	// Throw-launch flow isolation: while the flow owns the manual input, zero the sticks and
+	// auxiliary channels, but keep the mode slot (so a mode switch can hand control back)
+	// and the kill switch (emergency stop).
+	if (_throw_launch_status_sub.updated()) {
+		_throw_launch_status_sub.copy(&_throw_launch_status);
+	}
+
+	const bool isolate_input = _throw_launch_status.flow_active;
+
 	for (int i = 0; i < MAX_MANUAL_INPUT_COUNT; i++) {
 		manual_control_setpoint_s manual_control_input;
 
@@ -110,19 +119,43 @@ void ManualControl::processInput(hrt_abstime now)
 	if (_selector.setpoint().valid) {
 		_published_invalid_once = false;
 
-		processStickArming(_selector.setpoint());
+		if (!isolate_input) {
+			processStickArming(_selector.setpoint());
+		}
 
-		// User override by stick
-		const float dt_s = (now - _timestamp_last_loop) / 1e6f;
-		const float minimum_stick_change = 0.01f * _param_com_rc_stick_ov.get();
+		if (isolate_input) {
+			_selector.setpoint().sticks_moving = false;
 
-		_selector.setpoint().sticks_moving = (fabsf(_roll_diff.update(_selector.setpoint().roll, dt_s)) > minimum_stick_change)
-						     || (fabsf(_pitch_diff.update(_selector.setpoint().pitch, dt_s)) > minimum_stick_change)
-						     || (fabsf(_yaw_diff.update(_selector.setpoint().yaw, dt_s)) > minimum_stick_change)
-						     || (fabsf(_throttle_diff.update(_selector.setpoint().throttle, dt_s)) > minimum_stick_change);
+		} else {
+			// User override by stick
+			const float dt_s = (now - _timestamp_last_loop) / 1e6f;
+			const float minimum_stick_change = 0.01f * _param_com_rc_stick_ov.get();
 
-		_selector.setpoint().timestamp = now;
-		_manual_control_setpoint_pub.publish(_selector.setpoint());
+			_selector.setpoint().sticks_moving = (fabsf(_roll_diff.update(_selector.setpoint().roll, dt_s)) > minimum_stick_change)
+							     || (fabsf(_pitch_diff.update(_selector.setpoint().pitch, dt_s)) > minimum_stick_change)
+							     || (fabsf(_yaw_diff.update(_selector.setpoint().yaw, dt_s)) > minimum_stick_change)
+							     || (fabsf(_throttle_diff.update(_selector.setpoint().throttle, dt_s)) > minimum_stick_change);
+		}
+
+		manual_control_setpoint_s setpoint = _selector.setpoint();
+		setpoint.timestamp = now;
+
+		if (isolate_input) {
+			// Keep data_source / valid, but neutralize every control input
+			setpoint.roll = 0.f;
+			setpoint.pitch = 0.f;
+			setpoint.yaw = 0.f;
+			setpoint.throttle = 0.f;
+			setpoint.aux1 = 0.f;
+			setpoint.aux2 = 0.f;
+			setpoint.aux3 = 0.f;
+			setpoint.aux4 = 0.f;
+			setpoint.aux5 = 0.f;
+			setpoint.aux6 = 0.f;
+			setpoint.sticks_moving = false;
+		}
+
+		_manual_control_setpoint_pub.publish(setpoint);
 
 		// Attach scheduling to new samples of the chosen input
 		const int instance = _selector.instance();
@@ -167,11 +200,32 @@ void ManualControl::processSwitches(hrt_abstime &now)
 {
 	manual_control_switches_s switches;
 	const bool switches_updated = _manual_control_switches_sub.update(&switches);
+	const bool isolate_input = _throw_launch_status.flow_active;
 
 	// Only use switches if the currently valid source is RC as well
 	if (_selector.setpoint().valid
 	    && _selector.setpoint().data_source == manual_control_setpoint_s::SOURCE_RC) {
 		if (switches_updated) {
+			if (isolate_input && _previous_switches_initialized) {
+				// Only the mode slot (hand control back) and the kill switch (emergency)
+				// are honoured; every other switch is recorded but its action is skipped.
+				if (switches.mode_slot != _previous_switches.mode_slot) {
+					evaluateModeSlot(switches.mode_slot);
+				}
+
+				if (switches.kill_switch != _previous_switches.kill_switch) {
+					if (switches.kill_switch == manual_control_switches_s::SWITCH_POS_ON) {
+						sendActionRequest(action_request_s::ACTION_KILL, action_request_s::SOURCE_RC_SWITCH);
+
+					} else if (switches.kill_switch == manual_control_switches_s::SWITCH_POS_OFF) {
+						sendActionRequest(action_request_s::ACTION_UNKILL, action_request_s::SOURCE_RC_SWITCH);
+					}
+				}
+
+				_previous_switches = switches;
+				return;
+			}
+
 			if (_previous_switches_initialized) {
 				if (switches.mode_slot != _previous_switches.mode_slot) {
 					evaluateModeSlot(switches.mode_slot);

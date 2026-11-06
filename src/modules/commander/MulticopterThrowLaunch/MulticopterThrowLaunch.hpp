@@ -58,10 +58,12 @@
 #include <lib/matrix/matrix/math.hpp>
 #include <px4_platform_common/module_params.h>
 
+#include <uORB/Publication.hpp>
 #include <uORB/Subscription.hpp>
 #include <uORB/topics/vehicle_local_position.h>
 #include <uORB/topics/vehicle_attitude.h>
 #include <uORB/topics/vehicle_status.h>
+#include <uORB/topics/throw_launch_status.h>
 
 class MulticopterThrowLaunch : public ModuleParams
 {
@@ -115,8 +117,17 @@ private:
 	// for the configured polarity. Returns false if the switch is disabled.
 	bool switchOpen();
 
+	// Publish the throw-launch status (state + whether the flow owns manual input)
+	void publishStatus(bool armed);
+
 	uORB::Subscription _vehicle_local_position_sub{ORB_ID(vehicle_local_position)};
 	uORB::Subscription _vehicle_attitude_sub{ORB_ID(vehicle_attitude)};
+	uORB::Subscription _vehicle_status_sub{ORB_ID(vehicle_status)};
+
+	uORB::Publication<throw_launch_status_s> _throw_launch_status_pub{ORB_ID(throw_launch_status)};
+
+	int _nav_state{0};
+	hrt_abstime _last_status_pub{0};
 
 	ThrowLaunchState _throw_launch_state{ThrowLaunchState::DISABLED};
 

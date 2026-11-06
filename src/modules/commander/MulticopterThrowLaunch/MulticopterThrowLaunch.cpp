@@ -67,6 +67,14 @@ bool MulticopterThrowLaunch::switchOpen()
 
 void MulticopterThrowLaunch::update(const bool armed)
 {
+	if (_vehicle_status_sub.updated()) {
+		vehicle_status_s vehicle_status{};
+
+		if (_vehicle_status_sub.copy(&vehicle_status)) {
+			_nav_state = vehicle_status.nav_state;
+		}
+	}
+
 	if (_param_com_throw_en.get()) {
 		// ---- read local position / velocity ----
 		if (_vehicle_local_position_sub.updated()) {
@@ -275,4 +283,46 @@ void MulticopterThrowLaunch::update(const bool armed)
 		// make sure everything is reset when the throw launch is disabled
 		_throw_launch_state = ThrowLaunchState::DISABLED;
 	}
+
+	publishStatus(armed);
+}
+
+void MulticopterThrowLaunch::publishStatus(bool armed)
+{
+	const hrt_abstime now = hrt_absolute_time();
+
+	if (now - _last_status_pub < 100000ULL) { // 10 Hz
+		return;
+	}
+
+	_last_status_pub = now;
+
+	// The throw-launch flow owns the manual input:
+	//  - ARMED / UNSAFE: waiting for the tube exit / fall, sticks must not interfere
+	//  - FLYING before the follow request: keep the catch phase isolated
+	//  - after the follow request: only AUTO_FOLLOW_TARGET is isolated; any mode change
+	//    (POSCTL/STAB/MANUAL/...) hands control back to the pilot
+	bool flow_active = false;
+
+	if (armed) {
+		if (_throw_launch_state == ThrowLaunchState::ARMED || _throw_launch_state == ThrowLaunchState::UNSAFE) {
+			flow_active = true;
+
+		} else if (_throw_launch_state == ThrowLaunchState::FLYING) {
+			if (_follow_requested) {
+				flow_active = (_nav_state == vehicle_status_s::NAVIGATION_STATE_AUTO_FOLLOW_TARGET);
+
+			} else {
+				flow_active = (_nav_state == vehicle_status_s::NAVIGATION_STATE_STAB)
+					      || (_nav_state == vehicle_status_s::NAVIGATION_STATE_POSCTL);
+			}
+		}
+	}
+
+	throw_launch_status_s status{};
+	status.timestamp = now;
+	status.state = static_cast<uint8_t>(_throw_launch_state);
+	status.flow_active = flow_active;
+	status.follow_requested = _follow_requested;
+	_throw_launch_status_pub.publish(status);
 }
