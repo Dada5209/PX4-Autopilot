@@ -79,6 +79,10 @@ ImuNav::activate()
 	_gnss_ok = false;
 	_gnss_ned.zero();
 	_gnss_vel.zero();
+	_corr.zero();
+	_corr_speed = 0.f;
+	_pub_pos.zero();
+	_last_run = 0;
 	_active = true;
 	++_reset_counter;
 
@@ -225,18 +229,94 @@ ImuNav::updateGnssInput(const sensor_gps_s &gps, hrt_abstime now)
 }
 
 void
-ImuNav::startBlend(hrt_abstime now)
+ImuNav::updateCorrection(float dt, hrt_abstime now)
 {
-	_blend_from = _pub_pos;
-	_blend_to = _gnss_ned;
-	_blend_start = now;
-	_blend_step = now;
-	_mode = GnssMode::Blend;
+	const float blend_time = math::max(_param_imu_nav_blnd.get(), 1.f);
+	const float max_rate = math::max(_param_imu_nav_crate.get(), 0.1f);
 
-	PX4_INFO("GNSS handover started: DR (%.1f, %.1f) -> GNSS (%.1f, %.1f) over %.1f s",
-		 (double)_blend_from(0), (double)_blend_from(1),
-		 (double)_blend_to(0), (double)_blend_to(1),
-		 (double)_param_imu_nav_blnd.get());
+	const bool want_gnss = _gnss_ok && _gnss_good_since != 0
+			       && (now - _gnss_good_since) > 2_s;
+
+	if (_mode == GnssMode::Track) {
+		if (!_gnss_ok) {
+			// GNSS lost: the dead reckoning sits on the last good position, so just
+			// continue from there. _corr is already zero in Track.
+			_mode = GnssMode::Dr;
+			_gnss_good_since = 0;
+			_corr.zero();
+			_corr_speed = 0.f;
+			PX4_WARN("GNSS lost, falling back to dead reckoning");
+
+		} else {
+			_pub_pos = _gnss_ned;
+			_pos = _gnss_ned;
+
+			if (_gnss_vel.isAllFinite()) {
+				_vel = _gnss_vel;
+			}
+
+			_corr.zero();
+			_corr_speed = 0.f;
+			_moving_time = 0.f;
+		}
+
+		return;
+	}
+
+	// ---- Dr / Blend: ramp the offset towards its target ----
+	matrix::Vector3f corr_target{};
+
+	if (want_gnss) {
+		corr_target = _gnss_ned - _pos;
+
+		if (_mode == GnssMode::Dr) {
+			_mode = GnssMode::Blend;
+			_blend_start = now;
+			_corr_speed = 0.f;
+
+			PX4_INFO("GNSS takeover started: offset %.1f m, ramping at %.2f m/s (%+.1f, %+.1f)",
+				 (double)corr_target.norm(), (double)max_rate,
+				 (double)corr_target(0), (double)corr_target(1));
+		}
+	}
+
+	const matrix::Vector3f err = corr_target - _corr;
+	const float dist = err.norm();
+
+	if (dist > 1e-3f) {
+		// Speed builds up with bounded acceleration: no matter how large the drift,
+		// the correction never turns into a step the controller would chase.
+		_corr_speed = math::min(_corr_speed + kMaxCorrAccel * dt, max_rate);
+		const float step = math::min(dist, _corr_speed * dt);
+		_corr += err.normalized() * step;
+
+	} else {
+		_corr = corr_target;
+		_corr_speed = 0.f;
+	}
+
+	_pub_pos = _pos + _corr;
+
+	if (_mode != GnssMode::Blend) {
+		return;
+	}
+
+	if (!want_gnss) {
+		// Fix dropped mid-ramp: keep decaying the offset back to the dead reckoning
+		_mode = GnssMode::Dr;
+		return;
+	}
+
+	if (dist < 0.2f && (now - _blend_start) > (hrt_abstime)(blend_time * 1e6f)) {
+		_mode = GnssMode::Track;
+		_corr.zero();
+		_corr_speed = 0.f;
+		_pos = _gnss_ned;
+		_pub_pos = _gnss_ned;
+		_moving_time = 0.f;
+
+		PX4_INFO("GNSS takeover complete, tracking GNSS (DR re-anchored)");
+	}
 }
 
 void
@@ -368,83 +448,14 @@ ImuNav::Run()
 		integrate(sc, now);
 	}
 
-	// Decide what to publish:
-	//   Dr    - the dead-reckoned position
-	//   Blend - interpolate from the dead-reckoned position onto GNSS
-	//   Track - follow GNSS, and keep re-anchoring the dead reckoning to it so a
-	//           later GNSS loss falls back to Dr with no position step and no
-	//           moment where the EKF has no horizontal position source at all
-	const float blend_time = math::max(_param_imu_nav_blnd.get(), 0.5f);
+	// Ramp the correction offset towards the GNSS solution (or back to zero) and
+	// derive what we publish from it. The ramp is acceleration limited, so even a
+	// huge drift is absorbed as a slow, flyable motion.
+	const float run_dt = _last_run == 0 ? 0.f
+			    : math::constrain((now - _last_run) * 1e-6f, 0.f, 0.05f);
+	_last_run = now;
 
-	switch (_mode) {
-	case GnssMode::Dr:
-		_pub_pos = _pos;
-
-		// Start blending once the fix has been usable for a moment
-		if (_gnss_ok && _gnss_good_since != 0 && (now - _gnss_good_since) > 2_s) {
-			startBlend(now);
-		}
-
-		break;
-
-	case GnssMode::Blend: {
-		if (!_gnss_ok) {
-			// Fix dropped mid-blend: go back to pure dead reckoning (still anchored
-			// at the last blended point, so no step)
-			_mode = GnssMode::Dr;
-			_pub_pos = _pos;
-			break;
-		}
-
-		_blend_to = _gnss_ned; // keep the target live while sliding
-		const float s = math::constrain((now - _blend_start) * 1e-6f / blend_time, 0.f, 1.f);
-		matrix::Vector3f target = _blend_from + (_blend_to - _blend_from) * s;
-
-		// Rate limit the slide: a 10 m drift corrected in 5 s would look like a
-		// 2 m/s jump to the EKF and trigger a position reset. Better to take longer.
-		const float step_dt = math::constrain((now - _blend_step) * 1e-6f, 0.f, 0.05f);
-		_blend_step = now;
-
-		const matrix::Vector3f delta = target - _pub_pos;
-
-		if (delta.norm() > kMaxCorrRate * step_dt) {
-			target = _pub_pos + delta.normalized() * (kMaxCorrRate * step_dt);
-		}
-
-		_pub_pos = target;
-
-		if (s >= 1.f && (_blend_to - _pub_pos).norm() < 0.2f) {
-			_mode = GnssMode::Track;
-			_pos = _gnss_ned;
-			_moving_time = 0.f;
-			PX4_INFO("GNSS handover complete, tracking GNSS (DR re-anchored)");
-		}
-
-		break;
-	}
-
-	case GnssMode::Track:
-		if (_gnss_ok) {
-			_pub_pos = _gnss_ned;
-			_pos = _gnss_ned;
-
-			if (_gnss_vel.isAllFinite()) {
-				_vel = _gnss_vel;
-			}
-
-			_moving_time = 0.f;
-
-		} else {
-			// GNSS lost: the dead reckoning is already sitting on the last good
-			// position, so just continue from there
-			_mode = GnssMode::Dr;
-			_gnss_good_since = 0;
-			_pub_pos = _pos;
-			PX4_WARN("GNSS lost, falling back to dead reckoning");
-		}
-
-		break;
-	}
+	updateCorrection(run_dt, now);
 
 	if (_last_pub == 0 || (now - _last_pub) >= kPubInterval) {
 		publishOdometry(now, sc.timestamp, _pub_pos);
@@ -495,11 +506,12 @@ into a local horizontal position and publishes it as `vehicle_odometry`, so
 EKF2 fuses it as an external-vision position source. The starting point comes
 from IMU_NAV_LAT/LON/ALT and is also pushed to the EKF as the global origin.
 
-When a usable GNSS fix is available the published position is blended onto the
-GNSS solution over IMU_NAV_BLND seconds, then the module keeps tracking GNSS
-while re-anchoring the dead reckoning to it. If GNSS is lost again the vehicle
-continues from the last good position without any jump, and the EKF never loses
-its horizontal position source.
+When a usable GNSS fix is available the published position is corrected onto the
+GNSS solution by ramping a position offset with a bounded acceleration (see
+IMU_NAV_CRATE), so even a large dead-reckoning drift is taken up as a slow,
+flyable motion rather than a step that the controller would have to chase. After
+that the module tracks GNSS while re-anchoring the dead reckoning to it, so
+losing GNSS continues from the last good position without a jump.
 
 Altitude is deliberately NOT provided by this module: pure inertial height
 drifts within seconds, so height keeps coming from the barometer.

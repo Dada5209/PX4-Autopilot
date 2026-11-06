@@ -94,7 +94,7 @@ private:
 	void integrate(const sensor_combined_s &sc, hrt_abstime now);
 	void publishOdometry(hrt_abstime now, hrt_abstime sample_time, const matrix::Vector3f &pos);
 	void updateGnssInput(const sensor_gps_s &gps, hrt_abstime now);
-	void startBlend(hrt_abstime now);
+	void updateCorrection(float dt, hrt_abstime now);
 
 	uORB::SubscriptionCallbackWorkItem _sensor_combined_sub{this, ORB_ID(sensor_combined)};
 	uORB::Subscription _vehicle_attitude_sub{ORB_ID(vehicle_attitude)};
@@ -111,6 +111,7 @@ private:
 		(ParamInt<px4::params::IMU_NAV_ORGN>) _param_imu_nav_orgn,
 		(ParamInt<px4::params::IMU_NAV_ZUPT>) _param_imu_nav_zupt,
 		(ParamFloat<px4::params::IMU_NAV_BLND>) _param_imu_nav_blnd,
+		(ParamFloat<px4::params::IMU_NAV_CRATE>) _param_imu_nav_crate,
 		(ParamFloat<px4::params::IMU_NAV_LAT>) _param_imu_nav_lat,
 		(ParamFloat<px4::params::IMU_NAV_LON>) _param_imu_nav_lon,
 		(ParamFloat<px4::params::IMU_NAV_ALT>) _param_imu_nav_alt
@@ -127,10 +128,11 @@ private:
 	static constexpr float kVelDampingTau = 3000.f;  // s, extremely slow decay
 	static constexpr float kPosClampM     = 100.f;   // m, anti-divergence
 
-	// Maximum speed at which the published position is allowed to slide towards the
-	// GNSS solution. Keeps the apparent motion believable for EKF2 even when the
-	// dead reckoning has drifted a long way.
-	static constexpr float kMaxCorrRate = 1.5f;      // m/s
+	// The correction from the dead-reckoned position onto GNSS is applied as a
+	// position offset that ramps up in speed with a bounded acceleration, so even a
+	// large drift is absorbed as a slow, flyable motion instead of a step that
+	// would make the position controller slam the vehicle.
+	static constexpr float kMaxCorrAccel = 0.3f;     // m/s^2
 
 	// Publish rate for the odometry message
 	static constexpr hrt_abstime kPubInterval = 20_ms;
@@ -159,10 +161,14 @@ private:
 	hrt_abstime _origin_sent{0};
 	hrt_abstime _gnss_good_since{0};
 	hrt_abstime _blend_start{0};
-	hrt_abstime _blend_step{0};
+	hrt_abstime _last_run{0};
 
-	matrix::Vector3f _blend_from{};
-	matrix::Vector3f _blend_to{};
+	// Offset between the dead-reckoned position and what we actually publish.
+	// _pub_pos = _pos + _corr. Ramping _corr instead of snapping it is what makes
+	// the GNSS takeover smooth.
+	matrix::Vector3f _corr{};
+	float _corr_speed{0.f};
+
 	matrix::Vector3f _pub_pos{};
 
 	// Time spent actually moving (seconds). The reported variance grows with this

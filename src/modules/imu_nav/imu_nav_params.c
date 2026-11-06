@@ -123,16 +123,34 @@ PARAM_DEFINE_INT32(IMU_NAV_ZUPT, 1);
 /**
  * GPS handover blend time
  *
- * When a usable GNSS fix has been stable for 2 seconds, the published position
- * is slid from the dead-reckoned one onto the GNSS solution over this time.
- * Sliding instead of switching keeps the EKF from seeing a position step, so no
- * innovation gate is tripped and the takeover is smooth.
+ * Minimum duration of the handover before the GNSS solution is fully taken over.
+ * The correction itself is applied as a position offset that ramps up in speed
+ * with a bounded acceleration, so the actual duration is longer when the dead
+ * reckoning has drifted a long way. Use IMU_NAV_CRATE to cap the correction speed.
  *
  * @group IMU Nav
  * @unit s
- * @min 0.5
+ * @min 1.0
  * @max 30
  * @decimal 1
  * @increment 0.5
  */
 PARAM_DEFINE_FLOAT(IMU_NAV_BLND, 5.0f);
+
+/**
+ * GPS handover maximum correction speed
+ *
+ * Upper bound on how fast the position may be corrected towards GNSS, in m/s.
+ * The correction accelerates at a fixed 0.3 m/s^2 up to this speed, so a large
+ * drift is absorbed as a slow, flyable motion instead of a sudden jump that the
+ * position controller would have to chase. Keep this well below the vehicle's
+ * comfortable cruise speed.
+ *
+ * @group IMU Nav
+ * @unit m/s
+ * @min 0.1
+ * @max 3.0
+ * @decimal 2
+ * @increment 0.05
+ */
+PARAM_DEFINE_FLOAT(IMU_NAV_CRATE, 0.8f);
