@@ -230,6 +230,7 @@ ImuNav::startBlend(hrt_abstime now)
 	_blend_from = _pub_pos;
 	_blend_to = _gnss_ned;
 	_blend_start = now;
+	_blend_step = now;
 	_mode = GnssMode::Blend;
 
 	PX4_INFO("GNSS handover started: DR (%.1f, %.1f) -> GNSS (%.1f, %.1f) over %.1f s",
@@ -271,11 +272,14 @@ ImuNav::publishOdometry(hrt_abstime now, hrt_abstime sample_time, const matrix::
 	// variance stays small and EKF2 keeps trusting it until launch.
 	float horiz_var;
 
-	if (_mode == GnssMode::Track) {
-		horiz_var = 1.0f; // following the GNSS solution, accuracy is the fix's
+	if (_mode == GnssMode::Dr) {
+		horiz_var = math::constrain(1.f + 0.05f * _moving_time * _moving_time, 1.f, 400.f);
 
 	} else {
-		horiz_var = math::constrain(1.f + 0.05f * _moving_time * _moving_time, 1.f, 400.f);
+		// While blending or tracking GNSS the published position is trustworthy:
+		// keep the variance small so EKF2 actually follows it instead of ignoring
+		// it and then snapping onto the raw GNSS fix (which shows up as a reset).
+		horiz_var = 1.0f;
 	}
 
 	odom.position_variance[0] = horiz_var;
@@ -394,9 +398,22 @@ ImuNav::Run()
 
 		_blend_to = _gnss_ned; // keep the target live while sliding
 		const float s = math::constrain((now - _blend_start) * 1e-6f / blend_time, 0.f, 1.f);
-		_pub_pos = _blend_from + (_blend_to - _blend_from) * s;
+		matrix::Vector3f target = _blend_from + (_blend_to - _blend_from) * s;
 
-		if (s >= 1.f) {
+		// Rate limit the slide: a 10 m drift corrected in 5 s would look like a
+		// 2 m/s jump to the EKF and trigger a position reset. Better to take longer.
+		const float step_dt = math::constrain((now - _blend_step) * 1e-6f, 0.f, 0.05f);
+		_blend_step = now;
+
+		const matrix::Vector3f delta = target - _pub_pos;
+
+		if (delta.norm() > kMaxCorrRate * step_dt) {
+			target = _pub_pos + delta.normalized() * (kMaxCorrRate * step_dt);
+		}
+
+		_pub_pos = target;
+
+		if (s >= 1.f && (_blend_to - _pub_pos).norm() < 0.2f) {
 			_mode = GnssMode::Track;
 			_pos = _gnss_ned;
 			_moving_time = 0.f;

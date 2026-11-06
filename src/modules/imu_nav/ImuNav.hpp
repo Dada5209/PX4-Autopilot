@@ -127,6 +127,11 @@ private:
 	static constexpr float kVelDampingTau = 3000.f;  // s, extremely slow decay
 	static constexpr float kPosClampM     = 100.f;   // m, anti-divergence
 
+	// Maximum speed at which the published position is allowed to slide towards the
+	// GNSS solution. Keeps the apparent motion believable for EKF2 even when the
+	// dead reckoning has drifted a long way.
+	static constexpr float kMaxCorrRate = 1.5f;      // m/s
+
 	// Publish rate for the odometry message
 	static constexpr hrt_abstime kPubInterval = 20_ms;
 
@@ -154,6 +159,7 @@ private:
 	hrt_abstime _origin_sent{0};
 	hrt_abstime _gnss_good_since{0};
 	hrt_abstime _blend_start{0};
+	hrt_abstime _blend_step{0};
 
 	matrix::Vector3f _blend_from{};
 	matrix::Vector3f _blend_to{};
