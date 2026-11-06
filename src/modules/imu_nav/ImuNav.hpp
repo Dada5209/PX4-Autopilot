@@ -100,7 +100,9 @@ private:
 	uORB::Subscription _vehicle_gps_position_sub{ORB_ID(vehicle_gps_position)};
 	uORB::SubscriptionInterval _parameter_update_sub{ORB_ID(parameter_update), 1_s};
 
-	uORB::Publication<vehicle_odometry_s> _vehicle_odometry_pub{ORB_ID(vehicle_odometry)};
+	// EKF2 subscribes to the EV input on `vehicle_visual_odometry` (see EKF2.hpp),
+	// NOT on `vehicle_odometry` (which EKF2 itself publishes as its output).
+	uORB::Publication<vehicle_odometry_s> _vehicle_odometry_pub{ORB_ID(vehicle_visual_odometry)};
 	uORB::Publication<vehicle_command_s> _vehicle_command_pub{ORB_ID(vehicle_command)};
 
 	DEFINE_PARAMETERS(
