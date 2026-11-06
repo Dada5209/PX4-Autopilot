@@ -55,6 +55,7 @@
 #include <uORB/topics/vehicle_local_position.h>
 #include <uORB/topics/vehicle_rates_setpoint.h>
 #include <uORB/topics/vehicle_status.h>
+#include <uORB/topics/throttle_status.h>
 #include <lib/mathlib/math/filter/AlphaFilter.hpp>
 #include <lib/slew_rate/SlewRate.hpp>
 #include <lib/stick_yaw/StickYaw.hpp>
@@ -92,6 +93,12 @@ private:
 	float throttle_curve(float throttle_stick_input);
 
 	/**
+	 * Publish the throttle/thrust status, including where the throttle comes from
+	 * (flight controller program vs RC stick vs MAVLink virtual joystick).
+	 */
+	void publishThrottleStatus(float thrust_before_floor, float thrust_used, bool catch_floor_active);
+
+	/**
 	 * Generate & publish an attitude setpoint from stick inputs
 	 */
 	void generate_attitude_setpoint(const matrix::Quatf &q, float dt);
@@ -113,6 +120,7 @@ private:
 	uORB::SubscriptionCallbackWorkItem _vehicle_attitude_sub{this, ORB_ID(vehicle_attitude)};
 
 	uORB::Publication<vehicle_rates_setpoint_s>     _vehicle_rates_setpoint_pub{ORB_ID(vehicle_rates_setpoint)};    /**< rate setpoint publication */
+	uORB::Publication<throttle_status_s>            _throttle_status_pub{ORB_ID(throttle_status)};                 /**< throttle source/value logging */
 	uORB::Publication<vehicle_attitude_setpoint_s>  _vehicle_attitude_setpoint_pub;
 
 	manual_control_setpoint_s       _manual_control_setpoint {};    /**< manual control setpoint */
@@ -145,6 +153,12 @@ private:
 	bool _vtol_tailsitter{false};
 	bool _vtol_in_transition_mode{false};
 
+	// Catch-phase throttle floor (throw launch): active for COM_CATCH_T seconds
+	// after entering STAB, applying at least COM_CATCH_THR thrust.
+	int _nav_state{0};
+	hrt_abstime _stab_enter_time{0};
+	hrt_abstime _last_throttle_status{0};
+
 	uint8_t _quat_reset_counter{0};
 
 	DEFINE_PARAMETERS(
@@ -169,6 +183,8 @@ private:
 		(ParamInt<px4::params::MPC_THR_CURVE>) _param_mpc_thr_curve,
 		(ParamFloat<px4::params::MPC_YAW_EXPO>) _param_mpc_yaw_expo,
 
-		(ParamFloat<px4::params::COM_SPOOLUP_TIME>) _param_com_spoolup_time
+		(ParamFloat<px4::params::COM_SPOOLUP_TIME>) _param_com_spoolup_time,
+		(ParamFloat<px4::params::COM_CATCH_THR>) _param_com_thr_catch_thr,
+		(ParamFloat<px4::params::COM_CATCH_T>) _param_com_thr_catch_t
 	)
 };

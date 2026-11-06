@@ -158,3 +158,32 @@ PARAM_DEFINE_FLOAT(MC_YAWRATE_MAX, 200.0f);
  * @group Multicopter Position Control
  */
 PARAM_DEFINE_FLOAT(MC_MAN_TILT_TAU, 0.0f);
+
+/**
+ * Throw-launch catch throttle floor
+ *
+ * Minimum thrust (0..1) applied while in STAB right after motor start, for
+ * COM_CATCH_T seconds. Prevents the vehicle from dropping during the catch
+ * phase when the throttle stick is low. 0 disables the floor.
+ *
+ * @min 0.0
+ * @max 1.0
+ * @decimal 2
+ * @increment 0.05
+ * @group Commander
+ */
+PARAM_DEFINE_FLOAT(COM_CATCH_THR, 0.0f);
+
+/**
+ * Throw-launch catch throttle floor duration
+ *
+ * Time after entering STAB for which COM_CATCH_THR is applied.
+ *
+ * @unit s
+ * @min 0.0
+ * @max 10.0
+ * @decimal 1
+ * @increment 0.1
+ * @group Commander
+ */
+PARAM_DEFINE_FLOAT(COM_CATCH_T, 2.0f);

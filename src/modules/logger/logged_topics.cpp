@@ -67,9 +67,12 @@ void LoggedTopics::add_default_topics()
 	add_topic("esc_status");
 	add_topic("failure_detector_status", 100);
 	add_topic("failsafe_flags");
-	add_optional_topic("follow_target", 500);
-	add_optional_topic("follow_target_estimator", 200);
-	add_optional_topic("follow_target_status", 400);
+	// Always subscribe (not optional): these topics only get published once a ground
+	// target / follow task exists, so an optional subscription at logger start would
+	// never be created and the data would silently be missing from the log.
+	add_topic("follow_target", 200);
+	add_topic("follow_target_estimator", 200);
+	add_topic("follow_target_status", 200);
 	add_optional_topic("flaps_setpoint", 1000);
 	add_optional_topic("flight_phase_estimation", 1000);
 	add_optional_topic("fuel_tank_status", 10);
@@ -160,6 +163,7 @@ void LoggedTopics::add_default_topics()
 	add_optional_topic_multi("rpm", 200);
 	add_topic_multi("timesync_status", 1000, 3);
 	add_optional_topic_multi("telemetry_status", 1000, 4);
+	add_topic("throttle_status", 100);
 
 	// EKF multi topics
 	{
