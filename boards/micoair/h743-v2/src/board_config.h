@@ -104,8 +104,8 @@
 
 /* PWM
  */
-#define DIRECT_PWM_OUTPUT_CHANNELS   10
-#define DIRECT_INPUT_TIMER_CHANNELS  10
+#define DIRECT_PWM_OUTPUT_CHANNELS   8
+#define DIRECT_INPUT_TIMER_CHANNELS  8
 
 #define BOARD_HAS_PWM  DIRECT_PWM_OUTPUT_CHANNELS
 
@@ -131,6 +131,12 @@
 
 #define GPIO_I2C2_DRDY1_SPL06      /* PD0  */  (GPIO_INPUT|GPIO_FLOAT|GPIO_EXTI|GPIO_PORTD|GPIO_PIN0)
 
+/* Tube-launch micro-switch: PE6 (M10 output pad, repurposed from PWM since M10 unused).
+ * Switch closed = in tube (pulled to GND externally), open = exited tube
+ * (pulled high by the internal pull-up). Read via px4_arch_gpioread().
+ * NOTE: verify with "gpio read E6 PULLUP" (plain "gpio read E6" clears the pull-up). */
+#define GPIO_SWITCH               /* PE6 */   (GPIO_INPUT|GPIO_PULLUP|GPIO_SPEED_2MHz|GPIO_PORTE|GPIO_PIN6)
+
 
 /* SD Card */
 #define SDIO_SLOTNO             0  /* Only one slot */
@@ -145,13 +151,14 @@
 #define PX4_GPIO_INIT_LIST { \
 		PX4_ADC_GPIO, \
 		GPIO_TONE_ALARM_IDLE,             \
+		GPIO_SWITCH,                      \
 	}
 
 #define BOARD_ENABLE_CONSOLE_BUFFER
 
 #define FLASH_BASED_PARAMS
 
-#define BOARD_NUM_IO_TIMERS 5
+#define BOARD_NUM_IO_TIMERS 4
 
 
 __BEGIN_DECLS
