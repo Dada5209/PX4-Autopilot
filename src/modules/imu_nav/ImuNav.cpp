@@ -75,7 +75,7 @@ ImuNav::activate()
 	_gnss_good_since = 0;
 	_blending = false;
 	_blend_start = 0;
-	_activate_time = hrt_absolute_time();
+	_moving_time = 0.f;
 	_active = true;
 	++_reset_counter;
 
@@ -170,6 +170,10 @@ ImuNav::integrate(const sensor_combined_s &sc, hrt_abstime now)
 
 	_pos += _vel * dt;
 
+	// Only count time where we are actually integrating: the ZUPT path above
+	// returns early, so a vehicle standing still does not accumulate drift age.
+	_moving_time += dt;
+
 	for (int i = 0; i < 3; i++) {
 		_pos(i) = math::constrain(_pos(i), -kPosClampM, kPosClampM);
 	}
@@ -250,11 +254,10 @@ ImuNav::publishOdometry(hrt_abstime now, hrt_abstime sample_time, const matrix::
 	odom.angular_velocity[1] = NAN;
 	odom.angular_velocity[2] = NAN;
 
-	// Dead reckoning accuracy degrades roughly as 0.5*b*t^2. Report an honest,
-	// growing variance so EKF2 automatically de-weights the dead reckoning as it
-	// ages and prefers GNSS as soon as a fix is available.
-	const float age_s = (_activate_time == 0) ? 0.f : (now - _activate_time) * 1e-6f;
-	const float horiz_var = math::constrain(1.f + 0.05f * age_s * age_s, 1.f, 400.f);
+	// Dead reckoning accuracy degrades roughly as 0.5*b*t^2 of *moving* time. While
+	// the vehicle is stationary the ZUPT keeps the position pinned, so the reported
+	// variance stays small and EKF2 keeps trusting it until launch.
+	const float horiz_var = math::constrain(1.f + 0.05f * _moving_time * _moving_time, 1.f, 400.f);
 	odom.position_variance[0] = horiz_var;
 	odom.position_variance[1] = horiz_var;
 	odom.position_variance[2] = 100.f;

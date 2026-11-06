@@ -142,12 +142,16 @@ private:
 	hrt_abstime _still_since{0};
 	hrt_abstime _origin_sent{0};
 	hrt_abstime _gnss_good_since{0};
-	hrt_abstime _activate_time{0};
 	hrt_abstime _blend_start{0};
 
 	matrix::Vector3f _blend_from{};
 	matrix::Vector3f _blend_to{};
 	matrix::Vector3f _pub_pos{};
+
+	// Time spent actually moving (seconds). The reported variance grows with this
+	// instead of wall-clock time: while the vehicle sits still the ZUPT keeps the
+	// position pinned, so there is no reason to declare it less accurate.
+	float _moving_time{0.f};
 
 	matrix::Quatf _q{};              // body -> NED, from EKF attitude
 	matrix::Vector3f _pos{};         // local NED, origin = IMU_NAV_LAT/LON/ALT
