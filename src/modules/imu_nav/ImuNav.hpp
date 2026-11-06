@@ -93,7 +93,8 @@ private:
 	void publishOrigin();
 	void integrate(const sensor_combined_s &sc, hrt_abstime now);
 	void publishOdometry(hrt_abstime now, hrt_abstime sample_time, const matrix::Vector3f &pos);
-	void updateGnssHandover(const sensor_gps_s &gps, hrt_abstime now);
+	void updateGnssInput(const sensor_gps_s &gps, hrt_abstime now);
+	void startBlend(hrt_abstime now);
 
 	uORB::SubscriptionCallbackWorkItem _sensor_combined_sub{this, ORB_ID(sensor_combined)};
 	uORB::Subscription _vehicle_attitude_sub{ORB_ID(vehicle_attitude)};
@@ -132,10 +133,20 @@ private:
 	bool _active{false};
 	bool _attitude_valid{false};
 	bool _origin_done{false};
-	bool _auto_stopped{false};
-	bool _blending{false};
 	uint8_t _origin_retries{0};
 	uint8_t _reset_counter{0};
+
+	// GNSS handover state machine:
+	//   Dr    - pure dead reckoning, published as-is
+	//   Blend - sliding from the dead-reckoned position onto the GNSS solution
+	//   Track - following GNSS, with the dead reckoning continuously re-anchored
+	//           to it, so losing GNSS falls back to Dr without a position step
+	enum class GnssMode { Dr, Blend, Track };
+	GnssMode _mode{GnssMode::Dr};
+
+	bool _gnss_ok{false};
+	matrix::Vector3f _gnss_ned{};
+	matrix::Vector3f _gnss_vel{};
 
 	hrt_abstime _last_accel{0};
 	hrt_abstime _last_pub{0};

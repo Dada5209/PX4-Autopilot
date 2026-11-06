@@ -94,7 +94,10 @@ PARAM_DEFINE_FLOAT(IMU_NAV_ALT, 0.0f);
  *
  * Sends VEHICLE_CMD_SET_GPS_GLOBAL_ORIGIN with IMU_NAV_LAT/LON/ALT at startup so
  * that global position (and the follow-target logic) is valid without GNSS.
- * Disable if another source already sets the origin.
+ *
+ * Keep this enabled: the GNSS handover assumes the EKF local frame origin is the
+ * same point as IMU_NAV_LAT/LON. If another source sets a different origin, the
+ * dead-reckoned and GNSS positions would be expressed in different frames.
  *
  * @group IMU Nav
  * @value 0 Do not set
