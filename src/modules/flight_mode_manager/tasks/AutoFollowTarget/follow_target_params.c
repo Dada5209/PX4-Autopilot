@@ -58,7 +58,7 @@ PARAM_DEFINE_FLOAT(FLW_TGT_RS, 0.1f);
  * Following height above the target
  *
  * @unit m
- * @min 8.0
+ * @min 1.0
  * @group Follow target
  */
 PARAM_DEFINE_FLOAT(FLW_TGT_HT, 8.0f);
@@ -117,3 +117,128 @@ PARAM_DEFINE_INT32(FLW_TGT_ALT_M, 0);
  * @group Follow target
  */
 PARAM_DEFINE_FLOAT(FLW_TGT_MAX_VEL, 5.0f);
+
+/**
+ * Minimum follow distance (adaptive)
+ *
+ * When the target is stationary, the drone follows at this distance. As the target
+ * speeds up, the desired distance grows towards FLW_TGT_DST.
+ *
+ * @unit m
+ * @min 0.5
+ * @group Follow target
+ */
+PARAM_DEFINE_FLOAT(FLW_TGT_DST_MIN, 1.0f);
+
+/**
+ * Target speed for full follow distance
+ *
+ * Target speed at which the desired follow distance reaches FLW_TGT_DST.
+ *
+ * @unit m/s
+ * @min 1.0
+ * @max 30.0
+ * @group Follow target
+ */
+PARAM_DEFINE_FLOAT(FLW_TGT_DST_FULL, 12.0f);
+
+/**
+ * Follow distance deadband
+ *
+ * Distance error below this is ignored, suppressing GPS jitter oscillation.
+ *
+ * @unit m
+ * @min 0.0
+ * @max 3.0
+ * @group Follow target
+ */
+PARAM_DEFINE_FLOAT(FLW_TGT_DB, 0.4f);
+
+/**
+ * Near-target correction speed limit
+ *
+ * When the desired follow distance is small (< FLW_TGT_DST_MIN*2), the approach
+ * correction speed is limited to this value to avoid overshoot.
+ *
+ * @unit m/s
+ * @min 0.3
+ * @max 5.0
+ * @group Follow target
+ */
+PARAM_DEFINE_FLOAT(FLW_TGT_NEAR_V, 1.5f);
+
+/**
+ * Follow entry ramp time
+ *
+ * Time over which the follow controller ramps in the target velocity feed-forward
+ * and position correction after entering the mode, to avoid a velocity step when
+ * the drone is far from the target or the target is moving fast.
+ *
+ * @unit s
+ * @min 0.5
+ * @max 10.0
+ * @group Follow target
+ */
+PARAM_DEFINE_FLOAT(FLW_TGT_ENTRY_T, 2.0f);
+
+/**
+ * Follow entry max approach speed
+ *
+ * Maximum horizontal speed during the smooth entry ramp.
+ *
+ * @unit m/s
+ * @min 1.0
+ * @max 20.0
+ * @group Follow target
+ */
+PARAM_DEFINE_FLOAT(FLW_TGT_ENTRY_V, 5.0f);
+
+/**
+ * Follow entry max acceleration
+ *
+ * Maximum horizontal acceleration during the smooth entry ramp.
+ *
+ * @unit m/s^2
+ * @min 0.5
+ * @max 10.0
+ * @group Follow target
+ */
+PARAM_DEFINE_FLOAT(FLW_TGT_ENTRY_A, 3.5f);
+
+/**
+ * Follow entry max jerk
+ *
+ * Maximum horizontal jerk during the smooth entry ramp.
+ *
+ * @unit m/s^3
+ * @min 0.5
+ * @max 50.0
+ * @group Follow target
+ */
+PARAM_DEFINE_FLOAT(FLW_TGT_ENTRY_J, 5.0f);
+
+/**
+ * Follow target loss timeout
+ *
+ * How long the target estimate may stay invalid before the loss action is taken.
+ * 0 disables the automatic action (the vehicle just holds position).
+ *
+ * @unit s
+ * @min 0.0
+ * @max 60.0
+ * @decimal 1
+ * @group Follow target
+ */
+PARAM_DEFINE_FLOAT(FLW_TGT_LOST_T, 10.0f);
+
+/**
+ * Follow target loss action
+ *
+ * Action taken when the target estimate has been invalid for FLW_TGT_LOST_T.
+ *
+ * @value 0 Hold position (no mode change)
+ * @value 1 Switch to Position Control
+ * @value 2 Switch to Return
+ * @group Follow target
+ */
+PARAM_DEFINE_INT32(FLW_TGT_LOST_ACT, 1);

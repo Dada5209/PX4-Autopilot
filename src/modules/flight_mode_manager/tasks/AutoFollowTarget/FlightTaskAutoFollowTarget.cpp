@@ -67,6 +67,11 @@ bool FlightTaskAutoFollowTarget::activate(const trajectory_setpoint_s &last_setp
 {
 	bool ret = FlightTask::activate(last_setpoint);
 
+	// Refresh the home subscription before reading it. activate() runs before the first
+	// updateInitialize(), so without this the cached home data can be stale (from boot,
+	// when home was not yet valid) and activation would fail permanently.
+	_sub_home_position.update();
+
 	if (!_position_setpoint.isAllFinite()) {
 		_position_setpoint = _position;
 	}
@@ -83,14 +88,41 @@ bool FlightTaskAutoFollowTarget::activate(const trajectory_setpoint_s &last_setp
 	_follow_distance = _param_flw_tgt_dst.get();
 	_follow_height = _param_flw_tgt_ht.get();
 
+	// Initialize orbit angle from the actual drone-to-target heading (not 0), so re-entering
+	// follow after a mission does not jump the orbit angle setpoint.
+	{
+		Vector2f to_target{NAN, NAN};
+		if (_follow_target_estimator.valid) {
+			to_target = Vector2f(_follow_target_estimator.pos_est[0] - _position(0),
+					     _follow_target_estimator.pos_est[1] - _position(1));
+		}
+		if (to_target.isAllFinite() && to_target.longerThan(1.0f)) {
+			_orbit_angle_setpoint_rad = matrix::wrap_pi(atan2f(to_target(1), to_target(0)) + M_PI_F);
+		}
+	}
+
 	// Reset the orbit angle trajectory generator and set maximum angular acceleration and rate
-	_orbit_angle_traj_generator.reset(0.f, 0.f, 0.f);
+	_orbit_angle_traj_generator.reset(_orbit_angle_setpoint_rad, 0.f, 0.f);
+
+	// Smooth entry ramp: start from the current position/velocity so entering follow
+	// (especially far from or fast-moving target) does not produce a velocity step.
+	_entry_active = true;
+	_entry_start = hrt_absolute_time();
+	_entry_pos = Vector2f(_position.xy());
+	_entry_vel = Vector2f(_velocity.xy());
+	_entry_acc.setZero();
+	_ff_gain = 0.0f;
+
+	// Target-loss handling state
+	_target_lost_since = 0;
+	_lost_action_sent = false;
 
 	// Save the home position z value to enable relative altitude setpoints to arming position (home) altitude
 	if (_sub_home_position.get().valid_alt) {
 		_home_position_z = _sub_home_position.get().z;
 
 	} else {
+		PX4_WARN("follow target: home altitude not valid, activation refused");
 		ret = false; // Don't activate Follow Target task if home position is not valid
 	}
 
@@ -309,6 +341,10 @@ bool FlightTaskAutoFollowTarget::update()
 	_follow_target_estimator_sub.update(&_follow_target_estimator);
 
 	if (_follow_target_estimator.timestamp > 0 && _follow_target_estimator.valid) {
+		// Target is valid again: clear the loss timer
+		_target_lost_since = 0;
+		_lost_action_sent = false;
+
 		updateTargetPositionVelocityFilter(_follow_target_estimator);
 		const Vector3f target_position_filtered = _target_position_velocity_filter.getState();
 		const Vector3f target_velocity_filtered = _target_position_velocity_filter.getRate();
@@ -382,6 +418,62 @@ bool FlightTaskAutoFollowTarget::update()
 			_yaw_setpoint = drone_to_target_heading;
 		}
 
+		// Smooth entry ramp: override position/velocity/acceleration setpoints while entering,
+		// ramping the target velocity feed-forward from 0 to 1 to avoid a velocity step.
+		if (_entry_active) {
+			// Adaptive follow distance based on target speed
+			const float target_speed = Vector2f(target_velocity_filtered.xy()).norm();
+			const float speed_frac = math::constrain(target_speed / _param_flw_tgt_dst_full.get(), 0.f, 1.f);
+			_follow_distance = _param_flw_tgt_dst_min.get()
+					   + (_param_flw_tgt_dst.get() - _param_flw_tgt_dst_min.get()) * speed_frac;
+
+			// Desired XY position = orbit point (using current orbit angle setpoint)
+			const Vector2f desired_xy = Vector2f(calculateDesiredDronePosition(target_position_filtered,
+						    _orbit_angle_setpoint_rad).xy());
+			Vector2f err = desired_xy - _entry_pos;
+
+			// Deadband to suppress GPS jitter
+			if (err.norm() < _param_flw_tgt_db.get()) {
+				err.setZero();
+			}
+
+			// Velocity target, rate-limited
+			Vector2f v_des = err / _param_flw_tgt_entry_t.get();
+			float vmax = _param_flw_tgt_entry_v.get();
+			if (_follow_distance < (_param_flw_tgt_dst_min.get() * 2.0f)) {
+				vmax = math::min(vmax, _param_flw_tgt_near_v.get());
+			}
+			if (v_des.norm() > vmax) {
+				v_des = v_des.normalized() * vmax;
+			}
+
+			// Acceleration + jerk limiting
+			Vector2f a_des = (v_des - _entry_vel) / math::constrain(_deltatime, 1e-3f, 1.0f);
+			if (a_des.norm() > _param_flw_tgt_entry_a.get()) {
+				a_des = a_des.normalized() * _param_flw_tgt_entry_a.get();
+			}
+			Vector2f jerk = (a_des - _entry_acc) / math::constrain(_deltatime, 1e-3f, 1.0f);
+			if (jerk.norm() > _param_flw_tgt_entry_j.get()) {
+				a_des = _entry_acc + jerk.normalized() * _param_flw_tgt_entry_j.get() * _deltatime;
+			}
+			_entry_acc = a_des;
+			_entry_vel += _entry_acc * _deltatime;
+			_entry_pos += _entry_vel * _deltatime;
+
+			// Feed-forward gain ramp 0 -> 1 over entry time
+			const float entry_elapsed = (hrt_absolute_time() - _entry_start) * 1e-6f;
+			_ff_gain = math::constrain(entry_elapsed / _param_flw_tgt_entry_t.get(), 0.f, 1.f);
+
+			_position_setpoint.xy() = _entry_pos;
+			_velocity_setpoint.xy() = _entry_vel + Vector2f(target_velocity_filtered.xy()) * _ff_gain;
+			_acceleration_setpoint.setNaN(); // do not add orbit accel during entry
+
+			// Exit entry once converged and feed-forward fully ramped in
+			if (err.norm() < 1.0f && _ff_gain >= 1.0f) {
+				_entry_active = false;
+			}
+		}
+
 		// Set Gimbal pitch to track target in the center of the view
 		const float gimbal_height = calculateGimbalHeight((kFollowAltitudeMode)_param_flw_tgt_alt_m.get(),
 					    target_position_filtered(2));
@@ -401,6 +493,47 @@ bool FlightTaskAutoFollowTarget::update()
 		// Target estimate is invalid : Stay in current position
 		_position_setpoint.setAll(NAN);
 		_velocity_setpoint.setAll(0.0f);
+
+		// Optional loss action: after FLW_TGT_LOST_T seconds without a target, request a
+		// mode change (POSCTL or RTL) instead of holding forever.
+		const hrt_abstime now_us = hrt_absolute_time();
+
+		if (_target_lost_since == 0) {
+			_target_lost_since = now_us;
+		}
+
+		const float lost_timeout = _param_flw_tgt_lost_t.get();
+
+		if (!_lost_action_sent && lost_timeout > 0.f
+		    && (now_us - _target_lost_since) > (hrt_abstime)(lost_timeout * 1e6f)) {
+			_lost_action_sent = true;
+			const int action = _param_flw_tgt_lost_act.get();
+
+			if (action == 1 || action == 2) {
+				vehicle_command_s vcmd{};
+				vcmd.command = vehicle_command_s::VEHICLE_CMD_DO_SET_MODE;
+				vcmd.param1 = 1.f; // MAV_MODE_FLAG_CUSTOM_MODE_ENABLED
+
+				if (action == 1) {
+					vcmd.param2 = 3.f; // PX4_CUSTOM_MAIN_MODE_POSCTL
+
+				} else {
+					vcmd.param2 = 4.f; // PX4_CUSTOM_MAIN_MODE_AUTO
+					vcmd.param3 = 5.f; // PX4_CUSTOM_SUB_MODE_AUTO_RTL
+				}
+
+				vcmd.target_system = _param_mav_sys_id.get();
+				vcmd.target_component = _param_mav_comp_id.get();
+				vcmd.source_system = _param_mav_sys_id.get();
+				vcmd.source_component = _param_mav_comp_id.get();
+				vcmd.from_external = false;
+				vcmd.timestamp = now_us;
+				_vehicle_command_pub.publish(vcmd);
+
+				PX4_WARN("follow target lost for %.1f s, requesting %s", (double)lost_timeout,
+					 action == 1 ? "POSCTL" : "RTL");
+			}
+		}
 	}
 
 	// Follow Target Status message for debugging

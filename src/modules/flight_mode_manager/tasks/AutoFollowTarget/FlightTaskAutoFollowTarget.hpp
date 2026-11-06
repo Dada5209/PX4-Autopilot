@@ -280,6 +280,18 @@ protected:
 	float _follow_height{10.0f}; // [m]
 	float _follow_angle_rad{0.0f}; // [rad]
 
+	// Smooth entry ramp state (avoid velocity/acceleration step when entering follow mode)
+	bool _entry_active{false};
+	hrt_abstime _entry_start{0};
+	Vector2f _entry_pos{};
+	Vector2f _entry_vel{};
+	Vector2f _entry_acc{};
+	float _ff_gain{0.0f};
+
+	// Target-loss handling
+	hrt_abstime _target_lost_since{0};
+	bool _lost_action_sent{false};
+
 	// Tracked estimate of target's course (where velocity vector is pointing). Initialized as North direction
 	float _target_course_rad{0.0f};
 	// Tracked orbit angle setpoint that gets calculated from Jerk-limited trajectory. Initialized in North direction.
@@ -299,7 +311,17 @@ protected:
 		(ParamFloat<px4::params::FLW_TGT_DST>) _param_flw_tgt_dst,
 		(ParamFloat<px4::params::FLW_TGT_FA>) _param_flw_tgt_fa,
 		(ParamInt<px4::params::FLW_TGT_ALT_M>) _param_flw_tgt_alt_m,
-		(ParamFloat<px4::params::FLW_TGT_MAX_VEL>) _param_flw_tgt_max_vel
+		(ParamFloat<px4::params::FLW_TGT_MAX_VEL>) _param_flw_tgt_max_vel,
+		(ParamFloat<px4::params::FLW_TGT_DST_MIN>) _param_flw_tgt_dst_min,
+		(ParamFloat<px4::params::FLW_TGT_DST_FULL>) _param_flw_tgt_dst_full,
+		(ParamFloat<px4::params::FLW_TGT_DB>) _param_flw_tgt_db,
+		(ParamFloat<px4::params::FLW_TGT_NEAR_V>) _param_flw_tgt_near_v,
+		(ParamFloat<px4::params::FLW_TGT_ENTRY_T>) _param_flw_tgt_entry_t,
+		(ParamFloat<px4::params::FLW_TGT_ENTRY_V>) _param_flw_tgt_entry_v,
+		(ParamFloat<px4::params::FLW_TGT_ENTRY_A>) _param_flw_tgt_entry_a,
+		(ParamFloat<px4::params::FLW_TGT_ENTRY_J>) _param_flw_tgt_entry_j,
+		(ParamFloat<px4::params::FLW_TGT_LOST_T>) _param_flw_tgt_lost_t,
+		(ParamInt<px4::params::FLW_TGT_LOST_ACT>) _param_flw_tgt_lost_act
 	)
 
 	uORB::Subscription _follow_target_estimator_sub{ORB_ID(follow_target_estimator)};
