@@ -37,7 +37,10 @@ px4_add_module(
 	SRCS
 		ImuNav.cpp
 		ImuNav.hpp
-		imu_nav_params.c
 	DEPENDS
 		px4_work_queue
 	)
+
+# Note: imu_nav_params.c is intentionally NOT listed in SRCS. Parameter files are
+# picked up (and only parsed) by the parameter generator; adding them to SRCS makes
+# the compiler try to build them, where PARAM_DEFINE_* is not defined.
