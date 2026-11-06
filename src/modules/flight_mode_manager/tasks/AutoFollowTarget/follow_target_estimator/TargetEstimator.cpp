@@ -230,7 +230,17 @@ void TargetEstimator::measurement_update(follow_target_s follow_target)
 	_fusion_count++;
 	// Decompose follow_target message into the individual measurements for position and velocity
 	const Vector3f vel_measured{follow_target.vx, follow_target.vy, follow_target.vz};
-	Vector3f pos_measured{NAN, NAN, -(follow_target.alt - _vehicle_local_position.ref_alt)};
+
+	// Some ground stations (phone GPS, MAVLink bridges) send a NaN altitude. In that case fall
+	// back to the local reference altitude: horizontal following still works, and in constant
+	// altitude mode (FLW_TGT_ALT_M=0) the target altitude is not used for control anyway.
+	float target_alt = follow_target.alt;
+
+	if (!PX4_ISFINITE(target_alt)) {
+		target_alt = _vehicle_local_position.ref_alt;
+	}
+
+	Vector3f pos_measured{NAN, NAN, -(target_alt - _vehicle_local_position.ref_alt)};
 	_reference_position.initReference(_vehicle_local_position.ref_lat, _vehicle_local_position.ref_lon,
 					  hrt_absolute_time());
 	_reference_position.project(follow_target.lat, follow_target.lon, pos_measured(0), pos_measured(1));
