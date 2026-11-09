@@ -43,7 +43,6 @@
  * @group IMU Nav
  * @value 0 Disabled
  * @value 1 Enabled
- * @reboot_required true
  */
 PARAM_DEFINE_INT32(IMU_NAV_EN, 0);
 
