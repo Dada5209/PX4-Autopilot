@@ -440,9 +440,15 @@ bool FlightTaskAutoFollowTarget::update()
 			// Velocity target, rate-limited
 			Vector2f v_des = err / _param_flw_tgt_entry_t.get();
 			float vmax = _param_flw_tgt_entry_v.get();
-			if (_follow_distance < (_param_flw_tgt_dst_min.get() * 2.0f)) {
+
+			// Only slow down when the vehicle is ACTUALLY close to the target. Using
+			// _follow_distance here was wrong: with a stationary target the adaptive
+			// distance collapses to DST_MIN, so the vehicle crawled at NEAR_V even when
+			// it was tens of metres away.
+			if (drone_to_target_vector.norm() < (_param_flw_tgt_dst_min.get() * 2.0f)) {
 				vmax = math::min(vmax, _param_flw_tgt_near_v.get());
 			}
+
 			if (v_des.norm() > vmax) {
 				v_des = v_des.normalized() * vmax;
 			}

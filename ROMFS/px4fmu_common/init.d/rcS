@@ -360,11 +360,10 @@ else
 
 	#
 	# GPS-denied bootstrap navigation (IMU dead reckoning as external odometry)
+	# Started unconditionally: the module idles until IMU_NAV_EN is set, so the
+	# parameter can be toggled at runtime without rebooting.
 	#
-	if param compare -s IMU_NAV_EN 1
-	then
-		imu_nav start &
-	fi
+	imu_nav start &
 
 	if param compare -s LPE_EN 1
 	then
