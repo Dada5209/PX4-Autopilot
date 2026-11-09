@@ -120,6 +120,22 @@ PARAM_DEFINE_INT32(IMU_NAV_ORGN, 1);
 PARAM_DEFINE_INT32(IMU_NAV_ZUPT, 1);
 
 /**
+ * Re-zero the dead reckoning when arming
+ *
+ * On the disarmed to armed transition, while the vehicle is confirmed stationary,
+ * the integrated position and velocity are reset to zero and the EKF global origin
+ * is re-issued. This makes the arming point the local origin instead of the point
+ * where the vehicle was powered on, discarding any drift or displacement picked up
+ * while carrying the vehicle into the tube. Requires the vehicle to be at rest, and
+ * is skipped when a GNSS solution is already being tracked.
+ *
+ * @group IMU Nav
+ * @value 0 Disabled
+ * @value 1 Re-zero at arming
+ */
+PARAM_DEFINE_INT32(IMU_NAV_ARMZ, 1);
+
+/**
  * GPS handover blend time
  *
  * Minimum duration of the handover before the GNSS solution is fully taken over.

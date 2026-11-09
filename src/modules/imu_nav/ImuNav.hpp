@@ -62,6 +62,7 @@
 #include <uORB/topics/vehicle_attitude.h>
 #include <uORB/topics/vehicle_command.h>
 #include <uORB/topics/vehicle_odometry.h>
+#include <uORB/topics/vehicle_status.h>
 
 #include <lib/matrix/matrix/math.hpp>
 
@@ -95,10 +96,14 @@ private:
 	void publishOdometry(hrt_abstime now, hrt_abstime sample_time, const matrix::Vector3f &pos);
 	void updateGnssInput(const sensor_gps_s &gps, hrt_abstime now);
 	void updateCorrection(float dt, hrt_abstime now);
+	// Re-zero the dead reckoning at arming time, so the launch point becomes the
+	// local origin instead of wherever the vehicle happened to be powered on.
+	void rezeroAtLaunch();
 
 	uORB::SubscriptionCallbackWorkItem _sensor_combined_sub{this, ORB_ID(sensor_combined)};
 	uORB::Subscription _vehicle_attitude_sub{ORB_ID(vehicle_attitude)};
 	uORB::Subscription _vehicle_gps_position_sub{ORB_ID(vehicle_gps_position)};
+	uORB::Subscription _vehicle_status_sub{ORB_ID(vehicle_status)};
 	uORB::SubscriptionInterval _parameter_update_sub{ORB_ID(parameter_update), 1_s};
 
 	// EKF2 subscribes to the EV input on `vehicle_visual_odometry` (see EKF2.hpp),
@@ -110,6 +115,7 @@ private:
 		(ParamInt<px4::params::IMU_NAV_EN>)   _param_imu_nav_en,
 		(ParamInt<px4::params::IMU_NAV_ORGN>) _param_imu_nav_orgn,
 		(ParamInt<px4::params::IMU_NAV_ZUPT>) _param_imu_nav_zupt,
+		(ParamInt<px4::params::IMU_NAV_ARMZ>) _param_imu_nav_armz,
 		(ParamFloat<px4::params::IMU_NAV_BLND>) _param_imu_nav_blnd,
 		(ParamFloat<px4::params::IMU_NAV_CRATE>) _param_imu_nav_crate,
 		(ParamFloat<px4::params::IMU_NAV_LAT>) _param_imu_nav_lat,
@@ -140,6 +146,10 @@ private:
 	bool _active{false};
 	bool _attitude_valid{false};
 	bool _origin_done{false};
+	bool _was_armed{false};
+	// True once the vehicle has been detected as stationary long enough for the ZUPT
+	// to pin the velocity. Only then is it safe to zero the dead reckoning on arming.
+	bool _zupt_locked{false};
 	uint8_t _origin_retries{0};
 	uint8_t _reset_counter{0};
 

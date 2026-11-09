@@ -83,6 +83,8 @@ ImuNav::activate()
 	_corr_speed = 0.f;
 	_pub_pos.zero();
 	_last_run = 0;
+	_zupt_locked = false;
+	_was_armed = false;
 	_active = true;
 	++_reset_counter;
 
@@ -98,9 +100,45 @@ ImuNav::deactivate()
 	_vel.zero();
 	_last_accel = 0;
 	_still_since = 0;
+	_zupt_locked = false;
 	_active = false;
 
 	PX4_INFO("GPS-denied navigation disabled");
+}
+
+void
+ImuNav::rezeroAtLaunch()
+{
+	// Deadline everything on the launch point: the vehicle must be at rest, still in
+	// pure dead reckoning (no GNSS solution being tracked) and GNSS must not be usable,
+	// otherwise re-zeroing would fight a good fix.
+	if (!_zupt_locked || (_mode != GnssMode::Dr) || (_gnss_good_since != 0)) {
+		return;
+	}
+
+	const float discard = matrix::Vector2f(_pub_pos.xy()).norm();
+
+	_pos.zero();
+	_vel.zero();
+	_corr.zero();
+	_corr_speed = 0.f;
+	_pub_pos.zero();
+	_moving_time = 0.f;
+
+	// Re-issue the global origin so the EKF moves its local frame to the arming
+	// point. Without this the local position would still contain the displacement
+	// accumulated since power-on (carrying the vehicle into the tube, loading it
+	// onto a car, ...), and the follow-target coordinates would be biased by it.
+	// Safe here because the vehicle is confirmed stationary on the ground.
+	// Sent immediately (commander is running by now) and kept eligible for one retry.
+	_origin_done = false;
+	_origin_retries = 4;
+	_origin_sent = 0;   // 0 = send on the next cycle
+
+	++_reset_counter;
+
+	PX4_INFO("armed at launch point: dead reckoning re-zeroed (discarded %.1f m of pre-arm drift)",
+		 (double)discard);
 }
 
 void
@@ -164,7 +202,11 @@ ImuNav::integrate(const sensor_combined_s &sc, hrt_abstime now)
 		_still_since = 0;
 	}
 
-	if (_still_since != 0 && (now - _still_since) > kZuptHoldTime) {
+	// Stationary for long enough. Recorded independently of IMU_NAV_ZUPT so the
+	// arming handler knows whether a re-zero is safe (the vehicle must be at rest).
+	_zupt_locked = (_still_since != 0 && (now - _still_since) > kZuptHoldTime);
+
+	if (_param_imu_nav_zupt.get() && _zupt_locked) {
 		// Stationary for long enough: pin the velocity, this is what stops the
 		// slow creep while sitting in the tube before launch.
 		_vel.zero();
@@ -410,6 +452,25 @@ ImuNav::Run()
 
 	if (!_active) {
 		activate();
+	}
+
+	// Re-zero the dead reckoning when the vehicle is armed on the ground. Arming is
+	// the launch point, and it is the only moment where the drift accumulated since
+	// power-on (carrying the vehicle into the tube, loading it onto a car, thermal
+	// effects) can be discarded without throwing away real motion. Doing it when the
+	// motors spin up would be too late: by then the vehicle is already falling.
+	if (_param_imu_nav_armz.get() != 0) {
+		vehicle_status_s status;
+
+		if (_vehicle_status_sub.update(&status)) {
+			const bool armed = (status.arming_state == vehicle_status_s::ARMING_STATE_ARMED);
+
+			if (armed && !_was_armed) {
+				rezeroAtLaunch();
+			}
+
+			_was_armed = armed;
+		}
 	}
 
 	// Track the GNSS solution as a candidate position source. This does not change
