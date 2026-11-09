@@ -206,6 +206,43 @@ PARAM_DEFINE_FLOAT(FLW_TGT_ENTRY_V, 5.0f);
 PARAM_DEFINE_FLOAT(FLW_TGT_ENTRY_A, 3.5f);
 
 /**
+ * Maximum chase speed
+ *
+ * Upper limit for the approach speed when the drone is far away from the target.
+ * The speed limit grows smoothly from FLW_TGT_ENTRY_V up to this value as the
+ * distance error increases to FLW_TGT_CHASE_D, and the acceleration / jerk limits
+ * (FLW_TGT_ENTRY_A / FLW_TGT_ENTRY_J) keep the ramp flyable.
+ *
+ * Note that MPC_XY_VEL_MAX must be at least this value, otherwise the position
+ * controller will clamp the vehicle speed below it.
+ *
+ * @unit m/s
+ * @min 2.0
+ * @max 40.0
+ * @decimal 1
+ * @increment 1
+ * @group Follow target
+ */
+PARAM_DEFINE_FLOAT(FLW_TGT_CHASE_V, 36.0f);
+
+/**
+ * Distance error for maximum chase speed
+ *
+ * Distance error at which the chase speed limit has fully ramped up from
+ * FLW_TGT_ENTRY_V to FLW_TGT_CHASE_V. Below it the limit follows a smooth
+ * (smoothstep) curve, so the vehicle accelerates progressively instead of
+ * jumping to full speed.
+ *
+ * @unit m
+ * @min 5.0
+ * @max 300.0
+ * @decimal 1
+ * @increment 1
+ * @group Follow target
+ */
+PARAM_DEFINE_FLOAT(FLW_TGT_CHASE_D, 40.0f);
+
+/**
  * Follow entry max jerk
  *
  * Maximum horizontal jerk during the smooth entry ramp.

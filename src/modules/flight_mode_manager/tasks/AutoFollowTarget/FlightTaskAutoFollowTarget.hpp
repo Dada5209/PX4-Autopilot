@@ -320,6 +320,8 @@ protected:
 		(ParamFloat<px4::params::FLW_TGT_ENTRY_V>) _param_flw_tgt_entry_v,
 		(ParamFloat<px4::params::FLW_TGT_ENTRY_A>) _param_flw_tgt_entry_a,
 		(ParamFloat<px4::params::FLW_TGT_ENTRY_J>) _param_flw_tgt_entry_j,
+		(ParamFloat<px4::params::FLW_TGT_CHASE_V>) _param_flw_tgt_chase_v,
+		(ParamFloat<px4::params::FLW_TGT_CHASE_D>) _param_flw_tgt_chase_d,
 		(ParamFloat<px4::params::FLW_TGT_LOST_T>) _param_flw_tgt_lost_t,
 		(ParamInt<px4::params::FLW_TGT_LOST_ACT>) _param_flw_tgt_lost_act
 	)

@@ -441,6 +441,29 @@ bool FlightTaskAutoFollowTarget::update()
 			Vector2f v_des = err / _param_flw_tgt_entry_t.get();
 			float vmax = _param_flw_tgt_entry_v.get();
 
+			// Far-away chase: allow a higher speed limit, but never more than what can
+			// still be braked down before reaching the setpoint. Two smooth limits:
+			//  1) a smoothstep ramp from FLW_TGT_ENTRY_V up to FLW_TGT_CHASE_V as the
+			//     distance error grows to FLW_TGT_CHASE_D,
+			//  2) a braking-distance cap sqrt(2*a*d) so a high approach speed never
+			//     overshoots the target. Both are continuous in distance, and the
+			//     acceleration/jerk limiters below shape the actual ramp.
+			const float chase_v = _param_flw_tgt_chase_v.get();
+
+			if (chase_v > vmax) {
+				const float dist_err = err.norm();
+
+				const float d_full = math::max(_param_flw_tgt_chase_d.get(), 1.f);
+				float s = math::constrain(dist_err / d_full, 0.f, 1.f);
+				s = s * s * (3.f - 2.f * s); // smoothstep
+				const float chase_cap = vmax + (chase_v - vmax) * s;
+
+				const float a_brake = math::max(_param_flw_tgt_entry_a.get(), 0.5f);
+				const float brake_cap = sqrtf(2.f * a_brake * math::max(dist_err - _param_flw_tgt_db.get(), 0.f));
+
+				vmax = math::min(chase_cap, brake_cap);
+			}
+
 			// Only slow down when the vehicle is ACTUALLY close to the target. Using
 			// _follow_distance here was wrong: with a stationary target the adaptive
 			// distance collapses to DST_MIN, so the vehicle crawled at NEAR_V even when
@@ -464,18 +487,34 @@ bool FlightTaskAutoFollowTarget::update()
 			}
 			_entry_acc = a_des;
 			_entry_vel += _entry_acc * _deltatime;
-			_entry_pos += _entry_vel * _deltatime;
 
 			// Feed-forward gain ramp 0 -> 1 over entry time
 			const float entry_elapsed = (hrt_absolute_time() - _entry_start) * 1e-6f;
 			_ff_gain = math::constrain(entry_elapsed / _param_flw_tgt_entry_t.get(), 0.f, 1.f);
 
+			// Advance the virtual setpoint with the correction velocity PLUS the target's
+			// own motion. Without the feed-forward term the setpoint lags a moving target
+			// by target_speed * FLW_TGT_ENTRY_T, the position error never converges and
+			// the vehicle keeps chasing at full speed.
+			_entry_pos += (_entry_vel + Vector2f(target_velocity_filtered.xy()) * _ff_gain) * _deltatime;
+
+			// Correction velocity + target feed-forward. Cap the sum so a fast-moving
+			// target cannot stack on top of an already high approach speed.
+			Vector2f v_pub = _entry_vel + Vector2f(target_velocity_filtered.xy()) * _ff_gain;
+			const float v_pub_max = math::max(vmax, target_speed) + _param_flw_tgt_near_v.get();
+
+			if (v_pub.norm() > v_pub_max) {
+				v_pub = v_pub.normalized() * v_pub_max;
+			}
+
 			_position_setpoint.xy() = _entry_pos;
-			_velocity_setpoint.xy() = _entry_vel + Vector2f(target_velocity_filtered.xy()) * _ff_gain;
+			_velocity_setpoint.xy() = v_pub;
 			_acceleration_setpoint.setNaN(); // do not add orbit accel during entry
 
-			// Exit entry once converged and feed-forward fully ramped in
-			if (err.norm() < 1.0f && _ff_gain >= 1.0f) {
+			// Exit entry once converged, feed-forward fully ramped in, and the correction
+			// velocity has decayed. The last condition prevents handing a large approach
+			// speed over to the orbit controller in one step.
+			if (err.norm() < 1.0f && _ff_gain >= 1.0f && _entry_vel.norm() < 1.0f) {
 				_entry_active = false;
 			}
 		}
