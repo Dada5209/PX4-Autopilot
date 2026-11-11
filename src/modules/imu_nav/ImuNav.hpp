@@ -134,6 +134,11 @@ private:
 	static constexpr float kVelDampingTau = 3000.f;  // s, extremely slow decay
 	static constexpr float kPosClampM     = 100.f;   // m, anti-divergence
 
+	// Time constant with which the accumulated "moving time" (and therefore the
+	// reported position variance) recovers while the vehicle is parked. Keeping the
+	// position pinned by the ZUPT means the uncertainty genuinely stops growing.
+	static constexpr float kMovingTimeDecayTau = 10.f;  // s
+
 	// The correction from the dead-reckoned position onto GNSS is applied as a
 	// position offset that ramps up in speed with a bounded acceleration, so even a
 	// large drift is absorbed as a slow, flyable motion instead of a step that

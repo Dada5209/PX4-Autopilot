@@ -210,6 +210,12 @@ ImuNav::integrate(const sensor_combined_s &sc, hrt_abstime now)
 		// Stationary for long enough: pin the velocity, this is what stops the
 		// slow creep while sitting in the tube before launch.
 		_vel.zero();
+
+		// Confidence recovers while parked. A calibration session is dozens of flips
+		// that accumulate "moving time" without producing any real horizontal
+		// translation; without this decay the reported variance would stay in the
+		// hundreds and EKF2 would ignore the odometry entirely.
+		_moving_time = math::max(_moving_time * (1.f - dt / kMovingTimeDecayTau), 0.f);
 		return;
 
 	}
