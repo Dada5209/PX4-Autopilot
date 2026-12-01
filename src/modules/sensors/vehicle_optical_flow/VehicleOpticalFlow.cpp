@@ -113,37 +113,16 @@ bool VehicleOpticalFlow::UpdateParamSlot(uint32_t device_id)
 
 	_param_slot = slot;
 
-	char param_name[20] {};
-
-	snprintf(param_name, sizeof(param_name), "SENS_FLOW%d_ROT", slot);
-	_param_handles.rot = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "SENS_FLOW%d_SCALE", slot);
-	_param_handles.scale = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "SENS_FLOW%d_HMIN", slot);
-	_param_handles.hmin = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "SENS_FLOW%d_HMAX", slot);
-	_param_handles.hmax = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "SENS_FLOW%d_MAXR", slot);
-	_param_handles.maxr = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "SENS_FLOW%d_RATE", slot);
-	_param_handles.rate = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "SENS_FLOW%d_DELAY", slot);
-	_param_handles.delay = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "SENS_FLOW%d_POS_X", slot);
-	_param_handles.pos_x = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "SENS_FLOW%d_POS_Y", slot);
-	_param_handles.pos_y = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "SENS_FLOW%d_POS_Z", slot);
-	_param_handles.pos_z = param_find(param_name);
+	_param_rot.bind(slot);
+	_param_scale.bind(slot);
+	_param_hmin.bind(slot);
+	_param_hmax.bind(slot);
+	_param_maxr.bind(slot);
+	_param_rate.bind(slot);
+	_param_delay.bind(slot);
+	_param_pos_x.bind(slot);
+	_param_pos_y.bind(slot);
+	_param_pos_z.bind(slot);
 
 	UpdateParameters();
 
@@ -152,20 +131,29 @@ bool VehicleOpticalFlow::UpdateParamSlot(uint32_t device_id)
 
 void VehicleOpticalFlow::UpdateParameters()
 {
-	if (_param_handles.rot == PARAM_INVALID) {
+	if (_param_slot < 0) {
 		return;
 	}
 
-	param_get(_param_handles.rot, &_params.rot);
-	param_get(_param_handles.scale, &_params.scale);
-	param_get(_param_handles.hmin, &_params.hmin);
-	param_get(_param_handles.hmax, &_params.hmax);
-	param_get(_param_handles.maxr, &_params.maxr);
-	param_get(_param_handles.rate, &_params.rate);
-	param_get(_param_handles.delay, &_params.delay);
-	param_get(_param_handles.pos_x, &_params.pos(0));
-	param_get(_param_handles.pos_y, &_params.pos(1));
-	param_get(_param_handles.pos_z, &_params.pos(2));
+	_param_rot.update();
+	_param_scale.update();
+	_param_hmin.update();
+	_param_hmax.update();
+	_param_maxr.update();
+	_param_rate.update();
+	_param_delay.update();
+	_param_pos_x.update();
+	_param_pos_y.update();
+	_param_pos_z.update();
+
+	_params.rot = _param_rot;
+	_params.scale = _param_scale;
+	_params.hmin = _param_hmin;
+	_params.hmax = _param_hmax;
+	_params.maxr = _param_maxr;
+	_params.rate = _param_rate;
+	_params.delay = _param_delay;
+	_params.pos = matrix::Vector3f(_param_pos_x, _param_pos_y, _param_pos_z);
 
 	_flow_rotation = get_rot_matrix((enum Rotation)_params.rot);
 }

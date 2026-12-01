@@ -42,6 +42,7 @@
 #include <lib/matrix/matrix/math.hpp>
 #include <lib/perf/perf_counter.h>
 #include <lib/sensor_calibration/Gyroscope.hpp>
+#include <lib/instance_param/InstanceParam.hpp>
 #include <lib/parameters/param.h>
 #include <lib/sensor_slot_binder/SensorSlotBinder.hpp>
 #include <px4_platform_common/log.h>
@@ -67,7 +68,8 @@ namespace sensors
 class VehicleOpticalFlow : public px4::ScheduledWorkItem
 {
 public:
-	static constexpr uint8_t MAX_FLOW_INSTANCES = 2;
+	static constexpr uint8_t MAX_FLOW_INSTANCES =
+		2; // the SENS_FLOW parameter families check this against sensor_params_flow.yaml at compile time
 
 	// indexed by SENS_FLOW<i> slot, shared by all instances
 	struct Publications {
@@ -154,19 +156,28 @@ private:
 	int8_t _param_slot{-1};
 	bool _no_slot_warned{false};
 
-	// per-sensor parameters (SENS_FLOW<i>_*), resolved by name
-	struct ParamHandles {
-		param_t rot{PARAM_INVALID};
-		param_t scale{PARAM_INVALID};
-		param_t hmin{PARAM_INVALID};
-		param_t hmax{PARAM_INVALID};
-		param_t maxr{PARAM_INVALID};
-		param_t rate{PARAM_INVALID};
-		param_t delay{PARAM_INVALID};
-		param_t pos_x{PARAM_INVALID};
-		param_t pos_y{PARAM_INVALID};
-		param_t pos_z{PARAM_INVALID};
-	} _param_handles;
+	// per-sensor parameters (SENS_FLOW<i>_*), rebound whenever the sensor moves to another slot
+	static constexpr instance_param::Family<int32_t, MAX_FLOW_INSTANCES> ROT{"SENS_FLOW${i}_ROT"};
+	static constexpr instance_param::Family<float, MAX_FLOW_INSTANCES> SCALE{"SENS_FLOW${i}_SCALE"};
+	static constexpr instance_param::Family<float, MAX_FLOW_INSTANCES> HMIN{"SENS_FLOW${i}_HMIN"};
+	static constexpr instance_param::Family<float, MAX_FLOW_INSTANCES> HMAX{"SENS_FLOW${i}_HMAX"};
+	static constexpr instance_param::Family<float, MAX_FLOW_INSTANCES> MAXR{"SENS_FLOW${i}_MAXR"};
+	static constexpr instance_param::Family<float, MAX_FLOW_INSTANCES> RATE{"SENS_FLOW${i}_RATE"};
+	static constexpr instance_param::Family<float, MAX_FLOW_INSTANCES> DELAY{"SENS_FLOW${i}_DELAY"};
+	static constexpr instance_param::Family<float, MAX_FLOW_INSTANCES> POS_X{"SENS_FLOW${i}_POS_X"};
+	static constexpr instance_param::Family<float, MAX_FLOW_INSTANCES> POS_Y{"SENS_FLOW${i}_POS_Y"};
+	static constexpr instance_param::Family<float, MAX_FLOW_INSTANCES> POS_Z{"SENS_FLOW${i}_POS_Z"};
+
+	InstanceParam<ROT>   _param_rot;
+	InstanceParam<SCALE> _param_scale;
+	InstanceParam<HMIN>  _param_hmin;
+	InstanceParam<HMAX>  _param_hmax;
+	InstanceParam<MAXR>  _param_maxr;
+	InstanceParam<RATE>  _param_rate;
+	InstanceParam<DELAY> _param_delay;
+	InstanceParam<POS_X> _param_pos_x;
+	InstanceParam<POS_Y> _param_pos_y;
+	InstanceParam<POS_Z> _param_pos_z;
 
 	struct Params {
 		int32_t rot{0};
