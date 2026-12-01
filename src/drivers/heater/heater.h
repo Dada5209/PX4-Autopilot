@@ -55,6 +55,7 @@
 #include <uORB/topics/battery_status.h>
 #include <uORB/topics/sensor_accel.h>
 #include <uORB/topics/sensor_hygrometer.h>
+#include <lib/instance_param/InstanceParam.hpp>
 #include <parameters/param.h>
 #include <drivers/drv_hrt.h>
 
@@ -174,28 +175,24 @@ private:
 	const uint8_t _instance; //! 1-based
 
 	volatile bool _should_exit{false};
-	struct {
-		param_t sens_id;
-		param_t temp;
-		param_t temp_p;
-		param_t temp_i;
-		param_t temp_ff;
-		param_t temp_imax;
-		param_t temp_src;
-		param_t temp_activation_threshold;
-		param_t nom_v;
-	} _param_handles;
+	// HEATER<instance>_* parameters, resolved at compile time
+	static constexpr instance_param::Family<int32_t, HEATER_MAX_INSTANCES> SENS_ID{"HEATER${i}_SENS_ID", 1};
+	static constexpr instance_param::Family<float, HEATER_MAX_INSTANCES> TEMP{"HEATER${i}_TEMP", 1};
+	static constexpr instance_param::Family<float, HEATER_MAX_INSTANCES> TEMP_P{"HEATER${i}_TEMP_P", 1};
+	static constexpr instance_param::Family<float, HEATER_MAX_INSTANCES> TEMP_I{"HEATER${i}_TEMP_I", 1};
+	static constexpr instance_param::Family<float, HEATER_MAX_INSTANCES> TEMP_FF{"HEATER${i}_TEMP_FF", 1};
+	static constexpr instance_param::Family<float, HEATER_MAX_INSTANCES> IMAX{"HEATER${i}_IMAX", 1};
+	static constexpr instance_param::Family<int32_t, HEATER_MAX_INSTANCES> TEMP_SRC{"HEATER${i}_TEMP_SRC", 1};
+	static constexpr instance_param::Family<float, HEATER_MAX_INSTANCES> TEMP_ACT{"HEATER${i}_TEMP_ACT", 1};
+	static constexpr instance_param::Family<float, HEATER_MAX_INSTANCES> NOM_V{"HEATER${i}_NOM_V", 1};
 
-	struct {
-		int32_t sens_id;  // HEATER<i>_SENS_ID: <0 disable, 0 auto, >0 match device_id
-		float   temp;     // target temperature
-		float   temp_p;
-		float   temp_i;
-		float   temp_ff;
-		float   temp_imax;
-		int32_t temp_src; // 0 = IMU, 1 = hygrometer
-		float   temp_activation_threshold; // start heating once the temperature drops below this value
-		float   nom_v;    // nominal supply voltage for power limiting (0 = disabled)
-	} _params;
-
+	InstanceParam<SENS_ID> _param_sens_id; // <0 disable, 0 auto, >0 match device_id
+	InstanceParam<TEMP> _param_temp; // target temperature
+	InstanceParam<TEMP_P> _param_temp_p;
+	InstanceParam<TEMP_I> _param_temp_i;
+	InstanceParam<TEMP_FF> _param_temp_ff;
+	InstanceParam<IMAX> _param_temp_imax;
+	InstanceParam<TEMP_SRC> _param_temp_src; // 0 = IMU, 1 = hygrometer
+	InstanceParam<TEMP_ACT> _param_temp_activation_threshold; // start heating once the temperature drops below this value
+	InstanceParam<NOM_V> _param_nom_v; // nominal supply voltage for power limiting (0 = disabled)
 };

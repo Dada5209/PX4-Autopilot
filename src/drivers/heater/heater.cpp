@@ -105,38 +105,17 @@ static int8_t find_sensor_instance(orb_id_t id, int32_t target, uint32_t &out_de
 Heater::Heater(uint8_t instance) :
 	ScheduledWorkItem(heater_instance_name(instance), px4::wq_configurations::lp_default),
 	ModuleParams(nullptr),
-	_instance(instance)
+	_instance(instance),
+	_param_sens_id{instance},
+	_param_temp{instance},
+	_param_temp_p{instance},
+	_param_temp_i{instance},
+	_param_temp_ff{instance},
+	_param_temp_imax{instance},
+	_param_temp_src{instance},
+	_param_temp_activation_threshold{instance},
+	_param_nom_v{instance}
 {
-	char name[32];
-
-	// Dynamically locate the parameter handle corresponding to the current instance
-	snprintf(name, sizeof(name), "HEATER%u_SENS_ID", (unsigned)_instance);
-	_param_handles.sens_id = param_find(name);
-
-	snprintf(name, sizeof(name), "HEATER%u_TEMP", (unsigned)_instance);
-	_param_handles.temp = param_find(name); //
-
-	snprintf(name, sizeof(name), "HEATER%u_TEMP_P", (unsigned)_instance);
-	_param_handles.temp_p = param_find(name); //
-
-	snprintf(name, sizeof(name), "HEATER%u_TEMP_I", (unsigned)_instance);
-	_param_handles.temp_i = param_find(name); //
-
-	snprintf(name, sizeof(name), "HEATER%u_TEMP_FF", (unsigned)_instance);
-	_param_handles.temp_ff = param_find(name); //
-
-	snprintf(name, sizeof(name), "HEATER%u_IMAX", (unsigned)_instance);
-	_param_handles.temp_imax = param_find(name);
-
-	snprintf(name, sizeof(name), "HEATER%u_TEMP_SRC", (unsigned)_instance);
-	_param_handles.temp_src = param_find(name);
-
-	snprintf(name, sizeof(name), "HEATER%u_TEMP_ACT", (unsigned)_instance);
-	_param_handles.temp_activation_threshold = param_find(name);
-
-	snprintf(name, sizeof(name), "HEATER%u_NOM_V", (unsigned)_instance);
-	_param_handles.nom_v = param_find(name);
-
 	_heater_status_pub.advertise(); //
 
 	// Initialization parameter values
@@ -317,7 +296,7 @@ void Heater::heater_on()
 
 bool Heater::initialize_topics()
 {
-	// Force a single read of the parameters to ensure _params.sens_id is up to date.
+	// Force a single read of the parameters to ensure _param_sens_id is up to date.
 	update_params(true);
 
 	if (!_heater_initialized) {
@@ -325,8 +304,8 @@ bool Heater::initialize_topics()
 		return false;
 	}
 
-	const int32_t target = _params.sens_id;
-	const bool use_hygro = (_params.temp_src == heater_status_s::TEMPERATURE_SOURCE_HYGRO);
+	const int32_t target = _param_sens_id.get();
+	const bool use_hygro = (_param_temp_src.get() == heater_status_s::TEMPERATURE_SOURCE_HYGRO);
 
 	int8_t selected_instance = -1;
 	uint32_t selected_device_id = 0;
@@ -429,7 +408,7 @@ void Heater::Run()
 	}
 
 	float current_temp = NAN;
-	const bool use_hygro = (_params.temp_src == heater_status_s::TEMPERATURE_SOURCE_HYGRO);
+	const bool use_hygro = (_param_temp_src.get() == heater_status_s::TEMPERATURE_SOURCE_HYGRO);
 
 	if (use_hygro) {
 		sensor_hygrometer_s sensor_hygrometer;
@@ -447,7 +426,7 @@ void Heater::Run()
 	}
 
 	if (PX4_ISFINITE(current_temp)) {
-		temperature_delta = _params.temp - current_temp;
+		temperature_delta = _param_temp.get() - current_temp;
 		_temperature_last = current_temp;
 		temperature_updated = true;
 #ifdef CONFIG_HEATER_FAST_UPDATE_MODE
@@ -457,7 +436,7 @@ void Heater::Run()
 
 	// Latch heating on once the temperature threshold is crossed; stays on until reset.
 	if (_temperature_activation_threshold_met
-	    || (PX4_ISFINITE(current_temp) && current_temp < _params.temp_activation_threshold)) {
+	    || (PX4_ISFINITE(current_temp) && current_temp < _param_temp_activation_threshold.get())) {
 
 		_temperature_activation_threshold_met = true;
 
@@ -467,25 +446,25 @@ void Heater::Run()
 		if (!temperature_updated
 		    && _temperature_last_update_time != 0
 		    && hrt_elapsed_time(&_temperature_last_update_time) < 500_ms) {
-			temperature_delta = _params.temp - _temperature_last;
+			temperature_delta = _param_temp.get() - _temperature_last;
 			temperature_updated = true;
 		}
 
 #endif
 
 		if (temperature_updated) {
-			_proportional_value = temperature_delta * _params.temp_p;
+			_proportional_value = temperature_delta * _param_temp_p.get();
 
-			_integrator_value += temperature_delta * _params.temp_i;
+			_integrator_value += temperature_delta * _param_temp_i.get();
 
-			_integrator_value = math::constrain(_integrator_value, -_params.temp_imax, _params.temp_imax);
+			_integrator_value = math::constrain(_integrator_value, -_param_temp_imax.get(), _param_temp_imax.get());
 
-			_controller_time_on_usec = static_cast<int>((_params.temp_ff + _proportional_value +
+			_controller_time_on_usec = static_cast<int>((_param_temp_ff.get() + _proportional_value +
 						   _integrator_value) * static_cast<float>(CONTROLLER_PERIOD_DEFAULT));
 
 			_controller_time_on_usec = math::constrain(_controller_time_on_usec, 0, CONTROLLER_PERIOD_DEFAULT);
 
-			const float nom_v = _params.nom_v;
+			const float nom_v = _param_nom_v.get();
 			_nominal_multiplier = 1.f;
 
 			if (nom_v > 0.f) {
@@ -530,16 +509,16 @@ void Heater::publish_status()
 	status.device_id                 	    = _sensor_device_id;
 	status.heater_on                 	    = _heater_on;
 	status.temperature_sensor        	    = _temperature_last;
-	status.temperature_target        	    = _params.temp;
+	status.temperature_target        	    = _param_temp.get();
 	status.temperature_target_met    	    = _temperature_target_met;
 	status.controller_period_usec    	    = CONTROLLER_PERIOD_DEFAULT;
 	status.controller_time_on_usec   	    = _controller_time_on_usec;
 	status.proportional_value        	    = _proportional_value;
 	status.integrator_value          	    = _integrator_value;
-	status.feed_forward_value        	    = _params.temp_ff;
+	status.feed_forward_value        	    = _param_temp_ff.get();
 	status.nominal_multiplier        	    = _nominal_multiplier;
 	status.temperature_activation_threshold_met = _temperature_activation_threshold_met;
-	status.temperature_source                   = _params.temp_src;
+	status.temperature_source                   = _param_temp_src.get();
 
 #ifdef HEATER_PX4IO
 	status.mode = heater_status_s::MODE_PX4IO;
@@ -556,7 +535,7 @@ int Heater::start()
 {
 	update_params(true);
 
-	const int32_t target = _params.sens_id;
+	const int32_t target = _param_sens_id.get();
 
 	// Disabled instance
 	if (target < 0) {
@@ -592,7 +571,7 @@ int Heater::status(uint8_t instance)
 			PX4_INFO("instance %u: running", (unsigned)instance);
 			PX4_INFO("instance %u: Sensor ID is %lu", (unsigned)instance, Heater::g_heater[instance - 1]->_sensor_device_id);
 			PX4_INFO("instance %u: Sensor Temperature is %f", (unsigned)instance, (double)Heater::g_heater[instance - 1]->_temperature_last);
-			PX4_INFO("instance %u: Set Temperature is %f", (unsigned)instance, (double)Heater::g_heater[instance - 1]->_params.temp);
+			PX4_INFO("instance %u: Set Temperature is %f", (unsigned)instance, (double)Heater::g_heater[instance - 1]->_param_temp.get());
 
 		}
 
@@ -602,7 +581,7 @@ int Heater::status(uint8_t instance)
 				PX4_INFO("instance %u: running", (unsigned)instance);
 				PX4_INFO("instance %u: Sensor ID is %lu", (unsigned)instance, Heater::g_heater[instance - 1]->_sensor_device_id);
 				PX4_INFO("instance %u: Sensor Temperature is %f", (unsigned)instance, (double)Heater::g_heater[instance - 1]->_temperature_last);
-				PX4_INFO("instance %u: Set Temperature is %f", (unsigned)instance, (double)Heater::g_heater[instance - 1]->_params.temp);
+				PX4_INFO("instance %u: Set Temperature is %f", (unsigned)instance, (double)Heater::g_heater[instance - 1]->_param_temp.get());
 			}
 		}
 	}
@@ -694,41 +673,15 @@ void Heater::update_params(const bool force)
 		_parameter_update_sub.copy(&param_update);
 
 		// update parameters from storage
-		if (_param_handles.sens_id != PARAM_INVALID) {
-			param_get(_param_handles.sens_id, &_params.sens_id);
-		}
-
-		if (_param_handles.temp != PARAM_INVALID) {
-			param_get(_param_handles.temp, &_params.temp);
-		}
-
-		if (_param_handles.temp_p != PARAM_INVALID) {
-			param_get(_param_handles.temp_p, &_params.temp_p);
-		}
-
-		if (_param_handles.temp_i != PARAM_INVALID) {
-			param_get(_param_handles.temp_i, &_params.temp_i);
-		}
-
-		if (_param_handles.temp_ff != PARAM_INVALID) {
-			param_get(_param_handles.temp_ff, &_params.temp_ff);
-		}
-
-		if (_param_handles.temp_imax != PARAM_INVALID) {
-			param_get(_param_handles.temp_imax, &_params.temp_imax);
-		}
-
-		if (_param_handles.temp_src != PARAM_INVALID) {
-			param_get(_param_handles.temp_src, &_params.temp_src);
-		}
-
-		if (_param_handles.temp_activation_threshold != PARAM_INVALID) {
-			param_get(_param_handles.temp_activation_threshold, &_params.temp_activation_threshold);
-		}
-
-		if (_param_handles.nom_v != PARAM_INVALID) {
-			param_get(_param_handles.nom_v, &_params.nom_v);
-		}
+		_param_sens_id.update();
+		_param_temp.update();
+		_param_temp_p.update();
+		_param_temp_i.update();
+		_param_temp_ff.update();
+		_param_temp_imax.update();
+		_param_temp_src.update();
+		_param_temp_activation_threshold.update();
+		_param_nom_v.update();
 
 		_heater_initialized = true;
 	}
