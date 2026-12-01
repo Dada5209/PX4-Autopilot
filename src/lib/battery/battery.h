@@ -51,6 +51,7 @@
 #include <matrix/math.hpp>
 
 #include <drivers/drv_hrt.h>
+#include <lib/instance_param/InstanceParam.hpp>
 #include <lib/parameters/param.h>
 #include <lib/mathlib/math/filter/AlphaFilter.hpp>
 #include <uORB/PublicationMulti.hpp>
@@ -76,17 +77,17 @@ public:
 	/**
 	 * Get the battery cell count
 	 */
-	int cell_count() { return _params.n_cells; }
+	int cell_count() { return _param_n_cells.get(); }
 
 	/**
 	 * Get the empty voltage per cell
 	 */
-	float empty_cell_voltage() { return _params.v_empty; }
+	float empty_cell_voltage() { return _param_v_empty.get(); }
 
 	/**
 	 * Get the full voltage per cell
 	 */
-	float full_cell_voltage() { return _params.v_charged; }
+	float full_cell_voltage() { return _param_v_charged.get(); }
 
 	void setPriority(const uint8_t priority) { _priority = priority; }
 	void setConnected(const bool connected) { _connected = connected; }
@@ -139,33 +140,38 @@ protected:
 	static constexpr float LITHIUM_BATTERY_RECOGNITION_VOLTAGE = 2.1f;
 
 	struct {
-		param_t v_empty;
-		param_t v_charged;
-		param_t n_cells;
-		param_t capacity;
-		param_t r_internal;
 		param_t low_thr;
 		param_t crit_thr;
 		param_t emergen_thr;
-		param_t source;
 		param_t bat_avrg_current;
-		param_t i_overwrite;
 	} _param_handles{};
 
 	struct {
-		float v_empty;
-		float v_charged;
-		int32_t  n_cells;
-		float r_internal;
 		float low_thr;
 		float crit_thr;
 		float emergen_thr;
-		int32_t source;
 		float bat_avrg_current;
-		float i_overwrite;
 	} _params{};
 
 	const int _index;
+
+	// BAT<index>_* parameters, resolved at compile time
+	static constexpr int MAX_BATTERIES = 3; // checked against max_num_config_instances in module.yaml at compile time
+	static constexpr instance_param::Family<float, MAX_BATTERIES> V_EMPTY{"BAT${i}_V_EMPTY", 1};
+	static constexpr instance_param::Family<float, MAX_BATTERIES> V_CHARGED{"BAT${i}_V_CHARGED", 1};
+	static constexpr instance_param::Family<int32_t, MAX_BATTERIES> N_CELLS{"BAT${i}_N_CELLS", 1};
+	static constexpr instance_param::Family<float, MAX_BATTERIES> CAPACITY{"BAT${i}_CAPACITY", 1};
+	static constexpr instance_param::Family<float, MAX_BATTERIES> R_INTERNAL{"BAT${i}_R_INTERNAL", 1};
+	static constexpr instance_param::Family<int32_t, MAX_BATTERIES> SOURCE{"BAT${i}_SOURCE", 1};
+	static constexpr instance_param::Family<float, MAX_BATTERIES> I_OVERWRITE{"BAT${i}_I_OVERWRITE", 1};
+
+	InstanceParam<V_EMPTY> _param_v_empty;
+	InstanceParam<V_CHARGED> _param_v_charged;
+	InstanceParam<N_CELLS> _param_n_cells;
+	InstanceParam<CAPACITY> _param_capacity;
+	InstanceParam<R_INTERNAL> _param_r_internal;
+	InstanceParam<SOURCE> _param_source;
+	InstanceParam<I_OVERWRITE> _param_i_overwrite;
 
 	bool _first_parameter_update{true};
 	void updateParams() override;

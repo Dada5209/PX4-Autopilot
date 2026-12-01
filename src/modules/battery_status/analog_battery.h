@@ -35,6 +35,7 @@
 
 #include <battery/battery.h>
 #include <lib/mathlib/math/filter/AlphaFilter.hpp>
+#include <lib/instance_param/InstanceParam.hpp>
 #include <parameters/param.h>
 class AnalogBattery : public Battery
 {
@@ -71,23 +72,21 @@ public:
 
 protected:
 
-	struct {
-		param_t v_offs_cur;
-		param_t v_div;
-		param_t a_per_v;
-		param_t v_channel;
-		param_t v_filt;
-		param_t i_filt;
-	} _analog_param_handles;
+	// BAT<index>_* parameters, resolved at compile time
+	static constexpr int MAX_ANALOG_BATTERIES = 2; // checked against max_num_config_instances in module.yaml at compile time
+	static constexpr instance_param::Family<float, MAX_ANALOG_BATTERIES> V_DIV{"BAT${i}_V_DIV", 1};
+	static constexpr instance_param::Family<float, MAX_ANALOG_BATTERIES> A_PER_V{"BAT${i}_A_PER_V", 1};
+	static constexpr instance_param::Family<int32_t, MAX_ANALOG_BATTERIES> V_CHANNEL{"BAT${i}_V_CHANNEL", 1};
+	static constexpr instance_param::Family<float, MAX_ANALOG_BATTERIES> V_FILT{"BAT${i}_V_FILT", 1};
+	static constexpr instance_param::Family<float, MAX_ANALOG_BATTERIES> I_FILT{"BAT${i}_I_FILT", 1};
 
-	struct {
-		float v_offs_cur;
-		float v_div;
-		float a_per_v;
-		int32_t v_channel;
-		float v_filt;
-		float i_filt;
-	} _analog_params;
+	param_t _v_offs_cur_handle{PARAM_INVALID};
+	InstanceParam<V_DIV> _param_v_div;
+	InstanceParam<A_PER_V> _param_a_per_v;
+	InstanceParam<V_CHANNEL> _param_v_channel;
+	InstanceParam<V_FILT> _param_v_filt;
+	InstanceParam<I_FILT> _param_i_filt;
+	float _v_offs_cur{0.f};
 
 	virtual void updateParams() override;
 

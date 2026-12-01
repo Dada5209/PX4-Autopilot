@@ -51,38 +51,26 @@ static constexpr int DEFAULT_I_CHANNEL[1] = {-1};
 
 AnalogBattery::AnalogBattery(int index, ModuleParams *parent, const int sample_interval_us, const uint8_t source,
 			     const uint8_t priority) :
-	Battery(index, parent, sample_interval_us, source)
+	Battery(index, parent, sample_interval_us, source),
+	_param_v_div{index},
+	_param_a_per_v{index},
+	_param_v_channel{index},
+	_param_v_filt{index},
+	_param_i_filt{index}
 {
 	Battery::setPriority(priority);
-	char param_name[17];
-
-	_analog_param_handles.v_offs_cur = param_find("BAT_V_OFFS_CURR");
-
-	snprintf(param_name, sizeof(param_name), "BAT%d_V_DIV", index);
-	_analog_param_handles.v_div = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "BAT%d_A_PER_V", index);
-	_analog_param_handles.a_per_v = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "BAT%d_V_CHANNEL", index);
-	_analog_param_handles.v_channel = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "BAT%d_V_FILT", index);
-	_analog_param_handles.v_filt = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "BAT%d_I_FILT", index);
-	_analog_param_handles.i_filt = param_find(param_name);
+	_v_offs_cur_handle = param_find("BAT_V_OFFS_CURR");
 }
 
 void
 AnalogBattery::updateBatteryStatusADC(hrt_abstime timestamp, float voltage_raw, float current_raw)
 {
-	float voltage_v = voltage_raw * _analog_params.v_div;
+	float voltage_v = voltage_raw * _param_v_div.get();
 	const bool connected = voltage_v > BOARD_ADC_OPEN_CIRCUIT_V &&
 			       (BOARD_ADC_OPEN_CIRCUIT_V <= BOARD_VALID_UV || is_valid());
-	float current_a = (current_raw - _analog_params.v_offs_cur) * _analog_params.a_per_v;
+	float current_a = (current_raw - _v_offs_cur) * _param_a_per_v.get();
 
-	if (_analog_params.v_filt > FLT_EPSILON || _analog_params.i_filt > FLT_EPSILON) {
+	if (_param_v_filt.get() > FLT_EPSILON || _param_i_filt.get() > FLT_EPSILON) {
 		if (_last_timestamp == 0) {
 			_last_timestamp = timestamp;
 		}
@@ -90,7 +78,7 @@ AnalogBattery::updateBatteryStatusADC(hrt_abstime timestamp, float voltage_raw, 
 		const hrt_abstime dt_us = timestamp - _last_timestamp;
 		_last_timestamp = timestamp;
 
-		if (_analog_params.v_filt > FLT_EPSILON) {
+		if (_param_v_filt.get() > FLT_EPSILON) {
 			if (!_voltage_filter_seeded) {
 				_voltage_filter.reset(fmaxf(voltage_v, 0.f));
 				_voltage_filter_seeded = true;
@@ -99,7 +87,7 @@ AnalogBattery::updateBatteryStatusADC(hrt_abstime timestamp, float voltage_raw, 
 			voltage_v = _voltage_filter.update(fmaxf(voltage_v, 0.f), dt_us);
 		}
 
-		if (_analog_params.i_filt > FLT_EPSILON) {
+		if (_param_i_filt.get() > FLT_EPSILON) {
 			if (!_current_filter_seeded) {
 				_current_filter.reset(fmaxf(current_a, 0.f));
 				_current_filter_seeded = true;
@@ -128,11 +116,11 @@ bool AnalogBattery::is_valid()
 
 int AnalogBattery::get_voltage_channel()
 {
-	if (_analog_params.v_channel == V_CHANNEL_DISABLED) {
+	if (_param_v_channel.get() == V_CHANNEL_DISABLED) {
 		return -1;
 
-	} else if (_analog_params.v_channel >= 0) {
-		return _analog_params.v_channel;
+	} else if (_param_v_channel.get() >= 0) {
+		return _param_v_channel.get();
 
 	} else {
 		return DEFAULT_V_CHANNEL[_index - 1];
@@ -148,16 +136,19 @@ int AnalogBattery::get_current_channel()
 void
 AnalogBattery::updateParams()
 {
-	param_get(_analog_param_handles.v_div, &_analog_params.v_div);
-	param_get(_analog_param_handles.a_per_v, &_analog_params.a_per_v);
-	param_get(_analog_param_handles.v_channel, &_analog_params.v_channel);
-	param_get(_analog_param_handles.v_offs_cur, &_analog_params.v_offs_cur);
-	param_get(_analog_param_handles.v_filt, &_analog_params.v_filt);
-	param_get(_analog_param_handles.i_filt, &_analog_params.i_filt);
+	_param_v_div.update();
+	_param_a_per_v.update();
+	_param_v_channel.update();
+	_param_v_filt.update();
+	_param_i_filt.update();
 
-	if (_analog_params.v_filt > FLT_EPSILON) {
+	if (_v_offs_cur_handle != PARAM_INVALID) {
+		param_get(_v_offs_cur_handle, &_v_offs_cur);
+	}
+
+	if (_param_v_filt.get() > FLT_EPSILON) {
 		const float voltage_state = _voltage_filter.getState();
-		_voltage_filter = AlphaFilter<float>(static_cast<uint64_t>(_analog_params.v_filt * 1e6f));
+		_voltage_filter = AlphaFilter<float>(static_cast<uint64_t>(_param_v_filt.get() * 1e6f));
 
 		if (_voltage_filter_seeded) {
 			_voltage_filter.reset(voltage_state);
@@ -168,9 +159,9 @@ AnalogBattery::updateParams()
 		_voltage_filter_seeded = false;
 	}
 
-	if (_analog_params.i_filt > FLT_EPSILON) {
+	if (_param_i_filt.get() > FLT_EPSILON) {
 		const float current_state = _current_filter.getState();
-		_current_filter = AlphaFilter<float>(static_cast<uint64_t>(_analog_params.i_filt * 1e6f));
+		_current_filter = AlphaFilter<float>(static_cast<uint64_t>(_param_i_filt.get() * 1e6f));
 
 		if (_current_filter_seeded) {
 			_current_filter.reset(current_state);

@@ -51,6 +51,13 @@ using namespace matrix;
 Battery::Battery(int index, ModuleParams *parent, const int sample_interval_us, const uint8_t source) :
 	ModuleParams(parent),
 	_index(index < 1 || index > 9 ? 1 : index),
+	_param_v_empty{_index},
+	_param_v_charged{_index},
+	_param_n_cells{_index},
+	_param_capacity{_index},
+	_param_r_internal{_index},
+	_param_source{_index},
+	_param_i_overwrite{_index},
 	_source(source)
 {
 	const float expected_filter_dt = static_cast<float>(sample_interval_us) * 1e-6f;
@@ -61,34 +68,6 @@ Battery::Battery(int index, ModuleParams *parent, const int sample_interval_us, 
 	if (index > 9 || index < 1) {
 		PX4_ERR("Battery index must be between 1 and 9 (inclusive). Received %d. Defaulting to 1.", index);
 	}
-
-	// 16 chars for parameter name + null terminator
-	char param_name[17];
-
-	snprintf(param_name, sizeof(param_name), "BAT%d_V_EMPTY", _index);
-	_param_handles.v_empty = param_find(param_name);
-
-	if (_param_handles.v_empty == PARAM_INVALID) {
-		PX4_ERR("Could not find parameter with name %s", param_name);
-	}
-
-	snprintf(param_name, sizeof(param_name), "BAT%d_V_CHARGED", _index);
-	_param_handles.v_charged = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "BAT%d_N_CELLS", _index);
-	_param_handles.n_cells = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "BAT%d_CAPACITY", _index);
-	_param_handles.capacity = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "BAT%d_R_INTERNAL", _index);
-	_param_handles.r_internal = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "BAT%d_SOURCE", _index);
-	_param_handles.source = param_find(param_name);
-
-	snprintf(param_name, sizeof(param_name), "BAT%d_I_OVERWRITE", _index);
-	_param_handles.i_overwrite = param_find(param_name);
 
 	_param_handles.low_thr = param_find("BAT_LOW_THR");
 	_param_handles.crit_thr = param_find("BAT_CRIT_THR");
@@ -112,8 +91,8 @@ void Battery::updateVoltage(const float voltage_v)
 void Battery::updateCurrent(const float current_a)
 {
 	// Overwrite the measured current if current overwrite is defined and vehicle is unarmed
-	if (!_armed && _params.i_overwrite > FLT_EPSILON) {
-		_current_a = _params.i_overwrite;
+	if (!_armed && _param_i_overwrite.get() > FLT_EPSILON) {
+		_current_a = _param_i_overwrite.get();
 
 	} else {
 		// -1 is the invalid value, a non-finite current would corrupt the discharge count and the filters
@@ -142,7 +121,7 @@ void Battery::updateBatteryStatus(const hrt_abstime &timestamp)
 	// Wait with initializing filters to avoid relying on a voltage sample from the rising edge
 	_battery_initialized = _connected && (timestamp > _last_unconnected_timestamp + 2_s);
 
-	if (_connected && !_battery_initialized && _internal_resistance_initialized && _params.n_cells > 0) {
+	if (_connected && !_battery_initialized && _internal_resistance_initialized && _param_n_cells.get() > 0) {
 		resetInternalResistanceEstimation(_voltage_v, _current_a);
 	}
 
@@ -181,7 +160,7 @@ battery_status_s Battery::getBatteryStatus()
 	battery_status.scale = _scale;
 	battery_status.time_remaining_s = computeRemainingTime(_current_a);
 	battery_status.temperature = _temperature_c;
-	battery_status.cell_count = _params.n_cells;
+	battery_status.cell_count = _param_n_cells.get();
 	battery_status.connected = _connected;
 	battery_status.source = _source;
 	battery_status.priority = _priority;
@@ -193,11 +172,11 @@ battery_status_s Battery::getBatteryStatus()
 	battery_status.remaining_capacity_wh = NAN; // not measured by dumb power module; smart-battery drivers overwrite
 	battery_status.nominal_voltage = NAN;        // not measured by dumb power module; smart-battery drivers overwrite
 	battery_status.internal_resistance_estimate = _internal_resistance_estimate;
-	battery_status.ocv_estimate = _voltage_v + _internal_resistance_estimate * _params.n_cells * _current_a;
+	battery_status.ocv_estimate = _voltage_v + _internal_resistance_estimate * _param_n_cells.get() * _current_a;
 	battery_status.ocv_estimate_filtered = _ocv_filter_v.getState();
-	battery_status.volt_based_soc_estimate = _params.n_cells > 0 ? math::interpolate(_ocv_filter_v.getState() /
-			_params.n_cells,
-			_params.v_empty, _params.v_charged, 0.f, 1.f) : -1.f;
+	battery_status.volt_based_soc_estimate = _param_n_cells.get() > 0 ? math::interpolate(_ocv_filter_v.getState() /
+			_param_n_cells.get(),
+			_param_v_empty.get(), _param_v_charged.get(), 0.f, 1.f) : -1.f;
 	battery_status.voltage_prediction = _voltage_prediction;
 	battery_status.prediction_error = _prediction_error;
 	battery_status.estimation_covariance_norm = _estimation_covariance_norm;
@@ -206,7 +185,7 @@ battery_status_s Battery::getBatteryStatus()
 
 void Battery::publishBatteryStatus(const battery_status_s &battery_status)
 {
-	if (_source == _params.source) {
+	if (_source == _param_source.get()) {
 		_battery_status_pub.publish(battery_status);
 	}
 }
@@ -262,19 +241,19 @@ float Battery::sumDischarged(float current_a)
 
 float Battery::calculateStateOfChargeVoltageBased(const float voltage_v, const float current_a)
 {
-	if (_params.n_cells == 0) {
+	if (_param_n_cells.get() == 0) {
 		return -1.0f;
 	}
 
 	// remaining battery capacity based on voltage
-	float cell_voltage = voltage_v / _params.n_cells;
+	float cell_voltage = voltage_v / _param_n_cells.get();
 
 	// correct battery voltage locally for load drop according to internal resistance and current
 	if (current_a > FLT_EPSILON) {
 		updateInternalResistanceEstimation(voltage_v, current_a);
 
-		if (_params.r_internal >= 0.f) { // Use user specified internal resistance value
-			cell_voltage += _params.r_internal * current_a;
+		if (_param_r_internal.get() >= 0.f) { // Use user specified internal resistance value
+			cell_voltage += _param_r_internal.get() * current_a;
 
 		} else { // Use estimated internal resistance value
 			cell_voltage += _internal_resistance_estimate * current_a;
@@ -283,7 +262,7 @@ float Battery::calculateStateOfChargeVoltageBased(const float voltage_v, const f
 	}
 
 	_cell_voltage_filter_v.update(cell_voltage);
-	return math::interpolate(_cell_voltage_filter_v.getState(), _params.v_empty, _params.v_charged, 0.f, 1.f);
+	return math::interpolate(_cell_voltage_filter_v.getState(), _param_v_empty.get(), _param_v_charged.get(), 0.f, 1.f);
 }
 
 void Battery::updateInternalResistanceEstimation(const float voltage_v, const float current_a)
@@ -305,32 +284,32 @@ void Battery::updateInternalResistanceEstimation(const float voltage_v, const fl
 		_estimation_covariance = estimation_covariance_temp;
 		_estimation_covariance_norm = estimation_covariance_temp_norm;
 		_internal_resistance_estimate =
-			math::max(_RLS_est(1) / _params.n_cells, 0.f); // Only use positive values
+			math::max(_RLS_est(1) / _param_n_cells.get(), 0.f); // Only use positive values
 
 	} else { // Update OCV estimate with IR estimate
 		_RLS_est(0) = voltage_v + _RLS_est(1) * current_a;
 	}
 
-	_ocv_filter_v.update(voltage_v + _internal_resistance_estimate * _params.n_cells * current_a);
+	_ocv_filter_v.update(voltage_v + _internal_resistance_estimate * _param_n_cells.get() * current_a);
 }
 
 void Battery::resetInternalResistanceEstimation(const float voltage_v, const float current_a)
 {
 	_RLS_est(0) = voltage_v;
-	_RLS_est(1) = R_DEFAULT * _params.n_cells;
+	_RLS_est(1) = R_DEFAULT * _param_n_cells.get();
 	_estimation_covariance.setZero();
-	_estimation_covariance(0, 0) = OCV_COVARIANCE * _params.n_cells;
-	_estimation_covariance(1, 1) = R_COVARIANCE * _params.n_cells;
+	_estimation_covariance(0, 0) = OCV_COVARIANCE * _param_n_cells.get();
+	_estimation_covariance(1, 1) = R_COVARIANCE * _param_n_cells.get();
 	_estimation_covariance_norm = sqrtf(powf(_estimation_covariance(0, 0), 2.f) + 2.f * powf(_estimation_covariance(1, 0),
 					    2.f) + powf(_estimation_covariance(1, 1), 2.f));
 	_internal_resistance_estimate = R_DEFAULT;
-	_ocv_filter_v.reset(voltage_v + _internal_resistance_estimate * _params.n_cells * current_a);
+	_ocv_filter_v.reset(voltage_v + _internal_resistance_estimate * _param_n_cells.get() * current_a);
 
-	if (_params.r_internal >= 0.f) { // Use user specified internal resistance value
-		_cell_voltage_filter_v.reset(voltage_v / _params.n_cells + _params.r_internal * current_a);
+	if (_param_r_internal.get() >= 0.f) { // Use user specified internal resistance value
+		_cell_voltage_filter_v.reset(voltage_v / _param_n_cells.get() + _param_r_internal.get() * current_a);
 
 	} else { // Use estimated internal resistance value
-		_cell_voltage_filter_v.reset(voltage_v / _params.n_cells + _internal_resistance_estimate * current_a);
+		_cell_voltage_filter_v.reset(voltage_v / _param_n_cells.get() + _internal_resistance_estimate * current_a);
 	}
 }
 
@@ -338,7 +317,7 @@ void Battery::estimateStateOfCharge()
 {
 	// choose which quantity we're using for final reporting
 	// without a cell count the starting charge is unknown, so coulomb counting can't help
-	if ((_capacity_mah > 0.f) && _battery_initialized && (_params.n_cells > 0)) {
+	if ((_capacity_mah > 0.f) && _battery_initialized && (_param_n_cells.get() > 0)) {
 		// if battery capacity is known, fuse voltage measurement with used capacity
 		// The lower the voltage the more adjust the estimate with it to avoid deep discharge
 		const float weight_v = 3e-2f * (1 - _state_of_charge_volt_based);
@@ -375,8 +354,8 @@ uint16_t Battery::determineFaults()
 {
 	uint16_t faults{0};
 
-	if ((_params.n_cells > 0)
-	    && (_voltage_v > (_params.n_cells * _params.v_charged * 1.05f))) {
+	if ((_param_n_cells.get() > 0)
+	    && (_voltage_v > (_param_n_cells.get() * _param_v_charged.get() * 1.05f))) {
 		// Reported as a "spike" since "over-voltage" does not exist in MAV_BATTERY_FAULT
 		faults |= (1 << battery_status_s::FAULT_SPIKES);
 	}
@@ -393,7 +372,7 @@ void Battery::computeScale()
 	const float cell_voltage = _cell_voltage_filter_v.getState();
 
 	if (cell_voltage > FLT_EPSILON) {
-		_scale = math::constrain(_params.v_charged / cell_voltage, 1.f, 1.3f); // Allow at most 30% compensation
+		_scale = math::constrain(_param_v_charged.get() / cell_voltage, 1.f, 1.3f); // Allow at most 30% compensation
 
 	} else {
 		_scale = 1.f;
@@ -441,33 +420,32 @@ float Battery::computeRemainingTime(float current_a)
 
 void Battery::updateParams()
 {
-	const int n_cells = _first_parameter_update ? 0 : _params.n_cells;
-	param_get(_param_handles.v_empty, &_params.v_empty);
-	param_get(_param_handles.v_charged, &_params.v_charged);
-	param_get(_param_handles.n_cells, &_params.n_cells);
-	param_get(_param_handles.r_internal, &_params.r_internal);
-	param_get(_param_handles.source, &_params.source);
+	const int n_cells = _first_parameter_update ? 0 : _param_n_cells.get();
+	_param_v_empty.update();
+	_param_v_charged.update();
+	_param_n_cells.update();
+	_param_r_internal.update();
+	_param_source.update();
+	_param_i_overwrite.update();
+	_param_capacity.update();
 	param_get(_param_handles.low_thr, &_params.low_thr);
 	param_get(_param_handles.crit_thr, &_params.crit_thr);
 	param_get(_param_handles.emergen_thr, &_params.emergen_thr);
 	param_get(_param_handles.bat_avrg_current, &_params.bat_avrg_current);
-	param_get(_param_handles.i_overwrite, &_params.i_overwrite);
 
-	float capacity{0.f};
-	param_get(_param_handles.capacity, &capacity);
-	setCapacityMah(capacity);
+	setCapacityMah(_param_capacity.get());
 
-	if (n_cells != _params.n_cells) {
+	if (n_cells != _param_n_cells.get()) {
 		_internal_resistance_initialized = false;
 	}
 
-	if (!_internal_resistance_initialized && _params.n_cells > 0) {
-		_RLS_est(0) = OCV_DEFAULT * _params.n_cells;
-		_RLS_est(1) = R_DEFAULT * _params.n_cells;
-		_estimation_covariance(0, 0) = OCV_COVARIANCE * _params.n_cells;
+	if (!_internal_resistance_initialized && _param_n_cells.get() > 0) {
+		_RLS_est(0) = OCV_DEFAULT * _param_n_cells.get();
+		_RLS_est(1) = R_DEFAULT * _param_n_cells.get();
+		_estimation_covariance(0, 0) = OCV_COVARIANCE * _param_n_cells.get();
 		_estimation_covariance(0, 1) = 0.f;
 		_estimation_covariance(1, 0) = 0.f;
-		_estimation_covariance(1, 1) = R_COVARIANCE * _params.n_cells;
+		_estimation_covariance(1, 1) = R_COVARIANCE * _param_n_cells.get();
 		_estimation_covariance_norm = sqrtf(powf(_estimation_covariance(0, 0), 2.f) + 2.f * powf(_estimation_covariance(1, 0),
 						    2.f) + powf(_estimation_covariance(1, 1), 2.f));
 		_internal_resistance_initialized = true;
