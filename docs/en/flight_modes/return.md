@@ -190,6 +190,7 @@ In this return type, the vehicle ignores home and mission landing patterns entir
 If no rally points are defined the vehicle will land at its current position instead of returning to home.
 A pre-flight check denies arming without any rally point if this `RTL_TYPE` is selected; set [COM_ARM_RTL_REQ](../advanced_config/parameter_reference.md#COM_ARM_RTL_REQ) to `0` to only warn instead.
 In flight, Return is not available without a rally point: a switch to Return is denied, and a failsafe that would return holds instead.
+This return type does not require a home position.
 A rally point with an altitude relative to home is skipped while home is not set.
 A fixed-wing vehicle does not land there: it circles over that position, because the altitude it is flying at is not a landing altitude.
 This type is intended for use cases where only pre-approved rally points are acceptable landing destinations.

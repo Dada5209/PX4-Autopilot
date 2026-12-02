@@ -118,6 +118,7 @@ Please continue reading for [upgrade instructions](#upgrade-guide).
 - **Return mode is not available with [RTL_TYPE](../advanced_config/parameter_reference.md#RTL_TYPE) `5` and no rally point.**
   A switch to Return is denied, and a failsafe that would return holds instead of landing where the vehicle is.
   The same hold applies when an external Return mode reports that it cannot run.
+  Return with this type no longer requires a home position.
   A rally point with an altitude relative to home is skipped while home is not set.
 
 ## Other changes
