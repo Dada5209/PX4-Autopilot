@@ -162,6 +162,48 @@ TEST_F(FailsafeTest, General)
 	ASSERT_EQ(failsafe.selectedAction(), FailsafeBase::Action::None);
 }
 
+// WHY: a Return without a destination (RTL_TYPE 5 without a rally point) must not land wherever the vehicle is.
+// WHAT: with Return blocked by the other-requirement bit, a failsafe that would return holds, and lands only
+// when Hold cannot run either. Return blocked by the vehicle state, here a missing Home, still lands.
+TEST_F(FailsafeTest, ReturnWithoutDestinationHoldsInsteadOfLanding)
+{
+	FailsafeTester failsafe(nullptr);
+	failsafe_flags_s flags{};
+	mode_util::getModeRequirements(vehicle_status_s::VEHICLE_TYPE_ROTARY_WING, flags);
+	FailsafeBase::State state{};
+	state.armed = true;
+	state.user_intended_mode = vehicle_status_s::NAVIGATION_STATE_POSCTL;
+	state.vehicle_type = vehicle_status_s::VEHICLE_TYPE_ROTARY_WING;
+	failsafe.update(5_s, state, false, false, flags);
+
+	// GIVEN: the rally point check blocked Return for lack of a destination, WHEN: manual control is lost
+	flags.mode_req_other |= 1u << vehicle_status_s::NAVIGATION_STATE_AUTO_RTL;
+	flags.manual_control_signal_lost = true;
+	failsafe.update(6_s, state, false, false, flags);
+	EXPECT_EQ(failsafe.selectedAction(), FailsafeBase::Action::Hold);
+
+	// THEN: it keeps holding after the failsafe delay instead of landing
+	failsafe.update(12_s, state, false, false, flags);
+	EXPECT_EQ(failsafe.selectedAction(), FailsafeBase::Action::Hold);
+
+	// WHEN: Hold cannot run either, THEN: it lands as before
+	flags.global_position_invalid = true;
+	failsafe.update(13_s, state, false, false, flags);
+	EXPECT_EQ(failsafe.selectedAction(), FailsafeBase::Action::Land);
+
+	// WHEN: Return is blocked by the vehicle state instead, THEN: it lands
+	flags.global_position_invalid = false;
+	flags.mode_req_other = 0;
+	flags.home_position_invalid = true;
+	failsafe.update(14_s, state, false, false, flags);
+	EXPECT_EQ(failsafe.selectedAction(), FailsafeBase::Action::Land);
+
+	// WHEN: Return is available again, THEN: it returns
+	flags.home_position_invalid = false;
+	failsafe.update(15_s, state, false, false, flags);
+	EXPECT_EQ(failsafe.selectedAction(), FailsafeBase::Action::RTL);
+}
+
 TEST_F(FailsafeTest, Takeover)
 {
 	FailsafeTester failsafe(nullptr);

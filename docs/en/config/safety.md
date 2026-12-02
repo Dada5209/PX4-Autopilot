@@ -41,6 +41,8 @@ Note that different types of failsafe may not support all of these actions.
 If multiple failsafes are triggered, the more severe action is taken.
 For example if both RC and GPS are lost, and manual control loss is set to [Return mode](#act_return) and GCS link loss to [Land](#act_land), Land is executed.
 
+If the action is Return but Return has no destination, for example with [RTL_TYPE](../advanced_config/parameter_reference.md#RTL_TYPE) `5` and no rally point, the vehicle holds instead of landing where it is.
+
 :::tip
 The exact behavior when different failsafes are triggered can be tested with the [Failsafe State Machine Simulation](safety_simulation.md).
 :::
