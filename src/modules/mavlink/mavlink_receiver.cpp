@@ -1335,7 +1335,10 @@ MavlinkReceiver::handle_message_vision_position_estimate(mavlink_message_t *msg)
 
 	odom.timestamp = hrt_absolute_time();
 
-	_visual_odometry_pub.publish(odom);
+	// Route raw VIO to imu_nav for arbitration instead of straight to EKF2.
+	_vio_input_pub.publish(odom);
+	// NOTE: other visual sources (ODOMETRY / ATT_POS_MOCAP) still publish to
+	// vehicle_visual_odometry directly and are unaffected by this change.
 }
 
 void
@@ -1531,7 +1534,12 @@ MavlinkReceiver::handle_message_odometry(mavlink_message_t *msg)
 	case MAV_ESTIMATOR_TYPE_VISION:
 	case MAV_ESTIMATOR_TYPE_VIO:
 		odom.timestamp = hrt_absolute_time();
-		_visual_odometry_pub.publish(odom);
+		// Route raw VIO ODOMETRY to imu_nav for arbitration, exactly like
+		// VISION_POSITION_ESTIMATE. Publishing straight to vehicle_visual_odometry
+		// bypassed imu_nav's quality/variance/jump gates, so a VIO that had lost
+		// tracking (quality 0, reset_counter climbing ~16x/s) fought imu_nav's own
+		// pose on the same topic — observed on the bench as ~18 m position jumps.
+		_vio_input_pub.publish(odom);
 		break;
 
 	case MAV_ESTIMATOR_TYPE_MOCAP:

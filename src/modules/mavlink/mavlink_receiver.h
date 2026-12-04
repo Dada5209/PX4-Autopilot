@@ -325,6 +325,9 @@ private:
 	uORB::Publication<trajectory_setpoint_s>		_trajectory_setpoint_pub{ORB_ID(trajectory_setpoint)};
 	uORB::Publication<vehicle_odometry_s>			_mocap_odometry_pub{ORB_ID(vehicle_mocap_odometry)};
 	uORB::Publication<vehicle_odometry_s>			_visual_odometry_pub{ORB_ID(vehicle_visual_odometry)};
+	// Raw VIO from VISION_POSITION_ESTIMATE. imu_nav subscribes here and remains the
+	// sole publisher of vehicle_visual_odometry, so EKF2 sees one arbitrated source.
+	uORB::Publication<vehicle_odometry_s>			_vio_input_pub{ORB_ID(vehicle_vio_input)};
 	uORB::Publication<vehicle_rates_setpoint_s>		_rates_sp_pub{ORB_ID(vehicle_rates_setpoint)};
 
 #if !defined(CONSTRAINED_FLASH)

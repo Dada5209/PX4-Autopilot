@@ -53,6 +53,7 @@
 #include "checks/navigatorCheck.hpp"
 #include "checks/gyroCheck.hpp"
 #include "checks/imuConsistencyCheck.hpp"
+#include "checks/imuNavCheck.hpp"
 #include "checks/loggerCheck.hpp"
 #include "checks/magnetometerCheck.hpp"
 #include "checks/manualControlCheck.hpp"
@@ -138,6 +139,7 @@ private:
 	NavigatorChecks _navigator_checks;
 	GyroChecks _gyro_checks;
 	ImuConsistencyChecks _imu_consistency_checks;
+	ImuNavChecks _imu_nav_checks;
 	LoggerChecks _logger_checks;
 	MagnetometerChecks _magnetometer_checks;
 	ManualControlChecks _manual_control_checks;
@@ -178,6 +180,7 @@ private:
 		&_navigator_checks,
 		&_gyro_checks,
 		&_imu_consistency_checks,
+		&_imu_nav_checks, // must be after _estimator_checks (uses vehicle_local_position)
 		&_logger_checks,
 		&_magnetometer_checks,
 		&_manual_control_checks,

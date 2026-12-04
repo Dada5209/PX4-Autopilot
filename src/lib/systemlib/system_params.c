@@ -197,7 +197,7 @@ PARAM_DEFINE_INT32(SYS_HAS_GPS, 1);
  * @reboot_required true
  * @group System
  */
-PARAM_DEFINE_INT32(SYS_HAS_MAG, 1);
+PARAM_DEFINE_INT32(SYS_HAS_MAG, 0);
 
 /**
  * Control if the vehicle has a barometer

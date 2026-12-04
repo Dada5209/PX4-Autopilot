@@ -13,7 +13,7 @@ parameters:
         1: Vertical position
         2: 3D velocity
         3: Yaw
-      default: 0
+      default: 9
       min: 0
       max: 15
     EKF2_EV_DELAY:

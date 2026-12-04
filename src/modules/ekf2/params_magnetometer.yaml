@@ -21,7 +21,7 @@ parameters:
         1: Magnetic heading
         5: None
         6: Init
-      default: 0
+      default: 5
       reboot_required: true
     EKF2_MAG_DELAY:
       description:

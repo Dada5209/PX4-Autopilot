@@ -32,3 +32,5 @@ int8 quality
 
 # TOPICS vehicle_odometry vehicle_mocap_odometry vehicle_visual_odometry
 # TOPICS estimator_odometry
+# vehicle_vio_input: raw VIO from MAVLink, consumed by imu_nav for source arbitration.
+# TOPICS vehicle_vio_input

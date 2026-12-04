@@ -100,7 +100,7 @@ parameters:
         1: GPS
         2: Range sensor
         3: Vision
-      default: 1
+      default: 0
       reboot_required: true
     EKF2_IMU_CTRL:
       description:

@@ -51,6 +51,7 @@ px4_add_library(health_and_arming_checks
 	checks/gyroCheck.cpp
 	checks/homePositionCheck.cpp
 	checks/imuConsistencyCheck.cpp
+	checks/imuNavCheck.cpp
 	checks/loggerCheck.cpp
 	checks/magnetometerCheck.cpp
 	checks/manualControlCheck.cpp
